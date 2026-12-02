@@ -11,13 +11,17 @@ use crate::error::AixError;
 use crate::gateway::identity::{self, DetectedFrom};
 use crate::gateway::openai::OpenAiClient;
 use crate::output;
+use crate::secrets::SecretString;
 use color_eyre::Result;
 use serde::Serialize;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+mod all;
 
 pub async fn run(
     options: GatewayRequestOptions,
+    all: bool,
     config_path: Option<PathBuf>,
     json_output: bool,
     policy: CachePolicy,
@@ -28,24 +32,59 @@ pub async fn run(
     config::validate(&cfg)?;
     config::load_env_files(&cfg)?;
 
+    if all {
+        return all::run(cfg, json_output, policy, timeout).await;
+    }
+
     let profile_name = resolve_profile(selection, &cfg)?;
+    let credentials = resolve_credentials(&cfg, &profile_name)?;
+    let status = inspect_profile(&cfg, credentials, policy, timeout).await?;
+    if json_output {
+        output::print_json("status", status)?;
+    } else {
+        print_human(&status);
+    }
+    Ok(())
+}
+
+struct Credentials {
+    profile: ProfileData,
+    base_url: SecretString,
+    api_key: SecretString,
+}
+
+fn resolve_credentials(cfg: &config::Config, profile_name: &str) -> Result<Credentials, AixError> {
     let profile = cfg
         .profiles
-        .get(&profile_name)
+        .get(profile_name)
         .ok_or_else(|| AixError::ProfileNotFound {
-            name: profile_name.clone(),
-            available_hint: config::format_available_profiles(&cfg),
+            name: profile_name.to_owned(),
+            available_hint: config::format_available_profiles(cfg),
         })?;
     let label = profile
         .label
         .as_ref()
         .map(|label| label.resolve())
         .transpose()?
-        .unwrap_or_else(|| profile_name.clone());
-    let base_url = config::resolve_base_url(profile, &cfg.endpoint)?;
-    let api_key = profile.resolve_api_key()?;
-    let base_url = base_url.expose_secret();
-    let api_key = api_key.expose_secret();
+        .unwrap_or_else(|| profile_name.to_owned());
+    Ok(Credentials {
+        profile: ProfileData {
+            name: profile_name.to_owned(),
+            label,
+        },
+        base_url: config::resolve_base_url(profile, &cfg.endpoint)?,
+        api_key: profile.resolve_api_key()?,
+    })
+}
+
+async fn inspect_profile(
+    cfg: &config::Config,
+    credentials: Credentials,
+    policy: CachePolicy,
+    timeout: Duration,
+) -> Result<StatusData, AixError> {
+    let base_url = credentials.base_url.expose_secret();
+    let api_key = credentials.api_key.expose_secret();
 
     let started_at = Instant::now();
     OpenAiClient::with_timeout(base_url, api_key, timeout)
@@ -59,19 +98,16 @@ pub async fn run(
             Ok(Some(lookup)) => (SpendData::available(&lookup), lookup.budget.gateway.clone()),
             Ok(None) => (SpendData::unavailable(SpendAvailability::Unsupported), None),
             Err(AixError::HttpError(error)) if error.is_timeout() => {
-                return Err(AixError::HttpError(error).into())
+                return Err(AixError::HttpError(error))
             }
             Err(AixError::GatewayProtocolError(message)) => {
-                return Err(AixError::GatewayProtocolError(message).into())
+                return Err(AixError::GatewayProtocolError(message))
             }
             Err(_) => (SpendData::unavailable(SpendAvailability::Unavailable), None),
         };
     let gateway = identity::identify(&cfg.endpoint, base_url, reported_gateway.as_deref());
-    let status = StatusData {
-        profile: ProfileData {
-            name: profile_name,
-            label,
-        },
+    Ok(StatusData {
+        profile: credentials.profile,
         gateway: GatewayData {
             gateway: gateway.gateway,
             provider: gateway.provider,
@@ -83,14 +119,7 @@ pub async fn run(
         key_suffix: key_suffix(api_key),
         key_fingerprint: identity::key_fingerprint(base_url, api_key),
         spend,
-    };
-
-    if json_output {
-        output::print_json("status", status)?;
-    } else {
-        print_human(&status);
-    }
-    Ok(())
+    })
 }
 
 #[derive(Serialize)]

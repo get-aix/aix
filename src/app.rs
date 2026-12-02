@@ -151,11 +151,18 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
         }
         Command::Status {
             profile,
+            all,
             refresh,
             max_age,
         } => {
+            // Clap handles conflicts on the subcommand, but a global flag
+            // supplied before it is propagated after subcommand validation.
+            if all && explicit_global_profile.is_some() {
+                return Err(crate::error::AixError::StatusAllProfileConflict.into());
+            }
             crate::commands::status::run(
                 request_options_for(profile),
+                all,
                 config_path,
                 json,
                 CachePolicy::from_flags(refresh, max_age),

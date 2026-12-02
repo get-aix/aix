@@ -16,6 +16,22 @@ JSON mode writes exactly one JSON document to stdout on success. Errors and diag
 
 `schema_version` is an integer that starts at `1`; `command` is the canonical command name. `current.data` contains `name`, `label`, and `source` (`env`, `default`, or `none`); without a selection, `name` and `label` are `null`. `profiles.data` contains profile names and labels only. `spend.data` preserves the original spend/budget summary and adds the full budget object; `status.data.spend` holds the same budget object (see [Budget fields](#budget-fields)). `models.data` contains sorted `{ "id" }` entries and the requested `filter` (or `null` when no filter was used); `--detailed` adds metadata (see [Detailed models](#detailed-models)). `status.data` also includes profile and gateway-probe information. `doctor.data.checks` contains ordered check objects with `name`, `status`, `message`, and `duration_ms`; failed doctor reports go to stderr so automation can inspect the findings there. Cache source is `live`, `cache`, or `none`. `usage.data` contains a local date range, observed request/token metrics, daily and attribution breakdowns, and billing status as described in [Local usage](gateway.md#local-usage). `prompt --list` returns sorted `{ "name", "model", "has_system" }` entries without preset bodies; prompt execution returns the same resolved `model`, assistant `content`, and `usage` fields as `ask`. `runs.data` contains non-secret records only; `runs show` returns one complete record. These commands do not expose credentials, prompts, or raw upstream inference responses.
 
+## Multi-profile status
+
+`aix status --all --json` uses the same `status` envelope and schema version.
+Instead of the single-profile data fields, `data.profiles` contains an
+array ordered by profile name. Each row has `name` and `status`:
+
+- `reachable` rows include `label`, `gateway` and `spend` (the same gateway
+  and budget objects as single-profile status).
+- `unsupported` and `failed` rows include a machine-readable `code`, such as
+  `chatgpt_unsupported` or `gateway_auth_failed`, but no upstream response
+  bodies or credential metadata.
+
+Use each row's `status` to check for failed probes. An emitted report is a
+successful command even when one or more rows failed. The single-profile JSON
+shape does not change.
+
 ## Budget fields
 
 `spend.data` keeps its original `{ "spend": 41.53, "max_budget": 100.0 }`
