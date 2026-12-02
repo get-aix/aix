@@ -12,6 +12,7 @@ positional argument; see [Global options](#global-options) for how a profile is 
 | `aix current [--explain]` | Show the effective profile without opening the picker | [Shell integration](shell-integration.md#profile-switching) |
 | `aix segment [--format compact\|profile\|json]` | Render the active profile in a shell prompt, without credentials or network | [Shell integration](shell-integration.md#prompt-segment) |
 | `aix profiles` | List configured profiles | [Listing profiles](#listing-profiles) |
+| `aix capabilities [PROFILE]` or `aix capabilities --all` | Inspect configured capability paths without credentials or network | [Capability inventory](gateway.md#capability-inventory) |
 | `aix env [PROFILE]` | Print credential variables for the current shell | [Shell integration](shell-integration.md#explicit-credential-export-with-aix-env) |
 | `aix exec [PROFILE] -- CMD` | Run a command with profile credentials | [Shell integration](shell-integration.md#aix-exec--one-shot-command) |
 | `aix shell [PROFILE]` | Open an interactive shell with profile credentials | [Shell integration](shell-integration.md#aix-shell--interactive-shell-session) |

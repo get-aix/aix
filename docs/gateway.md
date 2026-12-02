@@ -2,6 +2,31 @@
 
 These commands inspect the gateway behind a profile, or what aix observed locally: `aix models`, `aix spend`, `aix status`, `aix doctor`, `aix usage`, and the `aix cache` that backs spend, status, and detailed models.
 
+## Capability inventory
+
+`aix capabilities --all` reports each configured profile in sorted order.
+To inspect one, use `aix capabilities PROFILE` or omit the profile to use the
+active environment, workspace, or default selection. This command never opens
+a profile picker; if no profile is selected, pass a name or `--all`.
+
+This is a structural report, not a check of whether you are signed in, a
+gateway is reachable, or its key can call a capability. It reads only the
+main configuration: no dynamic labels, credentials, endpoint values, or
+configured env files are resolved and no network request is made.
+
+- A configured API endpoint makes model discovery, catalog pricing, direct
+  inference, and budget paths **runtime-dependent**. A profile without an
+  endpoint is **unconfigured** for those operations.
+- ChatGPT authentication does not offer the API-key model catalog, pricing, or
+  direct inference commands through this profile. API budget is **not
+  applicable**.
+- Quota and rate limits are **unknown** from configuration alone. **Local**
+  usage means aix can report already observed local events, not that it has
+  collected all usage. Standalone token counting is **not supported** by this
+  inventory; gateways may still return usage counts for a request.
+
+Use `aix capabilities --all --json` for script-friendly output.
+
 ## Model discovery
 
 `aix models` fetches model IDs live from the selected profile's OpenAI-compatible `/v1/models` endpoint. Plain `aix models` does not cache the response or assume provider-specific metadata; see [Detailed model metadata](#detailed-model-metadata) for limits, pricing, and reasoning efforts.
