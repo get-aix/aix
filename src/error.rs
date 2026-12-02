@@ -367,7 +367,7 @@ pub enum AixError {
     ShellExtraArgs,
 
     #[error(
-        "JSON output is only supported by `aix current`, `aix profiles`, `aix policies`, `aix policy show`, `aix spend`, `aix models`, `aix status`, `aix doctor`, `aix gate`, `aix usage`, `aix ask`, `aix prompt`, `aix task`, `aix auth status`, and `aix runs`"
+        "JSON output is only supported by `aix current`, `aix profiles`, `aix policies`, `aix policy show`, `aix spend`, `aix quota`, `aix models`, `aix status`, `aix doctor`, `aix gate`, `aix usage`, `aix ask`, `aix prompt`, `aix task`, `aix auth status`, and `aix runs`"
     )]
     JsonUnsupportedCommand,
 
@@ -418,6 +418,9 @@ pub enum AixError {
 
     #[error("the configured task input did not produce nonempty UTF-8 text")]
     TaskInputInvalidText,
+
+    #[error("`aix quota --all` cannot be combined with `--profile`")]
+    QuotaAllProfileConflict,
 
     #[error("invalid usage date range: {reason}")]
     InvalidUsageRange { reason: String },
@@ -600,6 +603,7 @@ impl AixError {
             | Self::TaskApiKeyProfileRequired
             | Self::TaskInputExecutableNotFound
             | Self::TaskInputInvalidText
+            | Self::QuotaAllProfileConflict
             | Self::InvalidUsageRange { .. }
             | Self::UsageProfileConflict
             | Self::UsageExportConflict

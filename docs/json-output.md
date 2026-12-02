@@ -1,6 +1,6 @@
 # JSON output and exit codes
 
-The global `--json` flag is currently supported by `current`, `segment`, `profiles`, `policies`, `policy`, `spend`, `models`, `status`, `doctor`, `gate`, `usage`, `ask`, `cmd`, `fix`, `explain`, `prompt`, `task`, `runs`, and `auth status`. It can appear before or after the command. Existing JSON forms remain supported. Other commands with their own output options, such as `aix env --format json`, keep those existing formats; using the global `--json` flag with an unsupported command is a validation error.
+The global `--json` flag is currently supported by `current`, `segment`, `profiles`, `policies`, `policy`, `spend`, `quota`, `models`, `status`, `doctor`, `gate`, `usage`, `ask`, `cmd`, `fix`, `explain`, `prompt`, `task`, `runs`, and `auth status`. It can appear before or after the command. Existing JSON forms remain supported. Other commands with their own output options, such as `aix env --format json`, keep those existing formats; using the global `--json` flag with an unsupported command is a validation error.
 
 JSON mode writes exactly one JSON document to stdout on success unless a watch mode explicitly documents newline-delimited output. Errors and diagnostics go to stderr, and a failed JSON command leaves stdout empty; `doctor` sends its failed-check report to stderr so callers can inspect the findings there. The envelope is owned by `aix`:
 
@@ -164,6 +164,18 @@ snapshot, adding the 1-based `data.sample` and RFC 3339 UTC
 `data.observed_at`. An unavailable snapshot may additionally contain a
 redacted `data.error_code`; it does not print the upstream error body.
 See [Watch current spend](gateway.md#watch-current-spend).
+
+## Quota reports
+
+`quota.data.profiles` is an array of rows with `profile`, `auth_type`,
+`subscription`, and `key_rate_limits`. The latter contains `status`, `source`
+(`key_info` when a response was interpreted, otherwise `null`),
+`requests_per_minute`, and `tokens_per_minute`. Missing or unrecognized caps
+are `null`, never zero or unlimited by assumption. A row is `available` if
+any key cap was reported, `unavailable` if none could be read, or
+`unsupported` if no supported route or authentication type applies.
+`subscription` is currently `unavailable` for ChatGPT profiles and
+`unsupported` for API-key profiles. See [Quota](quota.md).
 
 ## Detailed models
 

@@ -16,6 +16,7 @@ pub mod models;
 pub mod policies;
 pub mod profiles;
 pub mod prompt;
+pub mod quota;
 pub mod recommend;
 pub mod route;
 pub mod run;

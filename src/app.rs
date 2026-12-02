@@ -195,6 +195,12 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             };
             crate::commands::spend::run(request_options_for(profile), config_path, json, mode).await
         }
+        Command::Quota { profile, all } => {
+            if all && explicit_global_profile.is_some() {
+                return Err(crate::error::AixError::QuotaAllProfileConflict.into());
+            }
+            crate::commands::quota::run(request_options_for(profile), all, config_path, json).await
+        }
         Command::Status {
             profile,
             all,

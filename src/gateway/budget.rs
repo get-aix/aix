@@ -52,6 +52,13 @@ pub(crate) enum ResetSource {
     InferredMonthly,
 }
 
+/// The finite, key-level caps explicitly reported by a key-info response.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct KeyRateLimits {
+    pub(crate) requests_per_minute: Option<u64>,
+    pub(crate) tokens_per_minute: Option<u64>,
+}
+
 pub(crate) struct BudgetClient {
     transport: GatewayTransport,
 }
@@ -74,20 +81,31 @@ impl BudgetClient {
     /// route is tried once; if that is missing too, the original error is kept
     /// so callers still see an unsupported endpoint.
     pub(crate) async fn key_info(&self) -> Result<BudgetInfo, AixError> {
-        let response = match self.transport.get_json(KEY_INFO_PATH, &[]).await {
-            Ok(response) => response,
+        BudgetInfo::from_response(&self.key_info_response().await?)
+    }
+
+    pub(crate) async fn key_rate_limits(&self) -> Result<KeyRateLimits, AixError> {
+        let response = self.key_info_response().await?;
+        let root = response.as_object().ok_or_else(malformed)?;
+        let key = root.get("info").and_then(Value::as_object).unwrap_or(root);
+        Ok(KeyRateLimits {
+            requests_per_minute: key.get("rpm_limit").and_then(Value::as_u64),
+            tokens_per_minute: key.get("tpm_limit").and_then(Value::as_u64),
+        })
+    }
+
+    async fn key_info_response(&self) -> Result<Value, AixError> {
+        match self.transport.get_json(KEY_INFO_PATH, &[]).await {
+            Ok(response) => Ok(response),
             Err(error) if is_missing_endpoint(&error) => {
                 match self.transport.get_json(LEGACY_KEY_INFO_PATH, &[]).await {
-                    Ok(response) => response,
-                    Err(fallback) if is_missing_endpoint(&fallback) => {
-                        return Err(error.into_aix_error())
-                    }
-                    Err(fallback) => return Err(fallback.into_aix_error()),
+                    Ok(response) => Ok(response),
+                    Err(fallback) if is_missing_endpoint(&fallback) => Err(error.into_aix_error()),
+                    Err(fallback) => Err(fallback.into_aix_error()),
                 }
             }
-            Err(error) => return Err(error.into_aix_error()),
-        };
-        BudgetInfo::from_response(&response)
+            Err(error) => Err(error.into_aix_error()),
+        }
     }
 }
 
