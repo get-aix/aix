@@ -25,6 +25,7 @@ positional argument; see [Global options](#global-options) for how a profile is 
 | `aix recommend` | Rank models by explicit requirements and estimated cost | [Model recommendations](gateway.md#model-recommendations) |
 | `aix spend [PROFILE]` | Show current key spend and budget | [Spend and budget](gateway.md#spend-and-budget) |
 | `aix spend [PROFILE] --history 7d` | Read locally observed key-spend snapshots | [Spend history](gateway.md#spend-history) |
+| `aix spend [PROFILE] --forecast` | Estimate key spend at the next reset from local observations | [Spend forecast](gateway.md#spend-forecast) |
 | `aix status [PROFILE\|--all]` | Profile, gateway connectivity, and budget overview | [Gateway status](gateway.md#gateway-status) |
 | `aix doctor [PROFILE] [--tool NAME]` | Read-only diagnostics for config, secrets, gateway, cache | [Diagnostics](gateway.md#diagnostics) |
 | `aix usage [PROFILE\|--all] [--group-by DIMENSION]` | Locally observed request and token usage | [Local usage](gateway.md#local-usage) |

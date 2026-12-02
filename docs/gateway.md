@@ -154,8 +154,8 @@ spend deltas, or a forecast.
 
 History is stored in the local aix cache, isolated by the selected endpoint
 and key. Changing either selects a different history; profile aliases with
-the same endpoint and key share one. The journal stores numeric timestamps
-and spend only, not the credential, gateway response, or prompts. It keeps
+the same endpoint and key share one. The journal stores numeric timestamps, spend, and any usable key-budget
+window and cap, not the credential, gateway response, or prompts. It keeps
 up to 2,048 observations per key and prunes observations older than 90 days
 when a new observation is recorded. `aix cache clear` deletes local history,
 and `[cache] disabled = true` disables recording and reading it.
@@ -164,6 +164,23 @@ Requested windows must be positive, fixed durations up to 90 days. The read
 does not contact the gateway, but aix still resolves the selected profile
 and its configured credential to identify the right local journal.
 `--history` cannot be combined with `--record`, `--refresh`, or `--max-age`.
+
+### Spend forecast
+
+`aix spend work --forecast` reads local observations without contacting the
+gateway. It produces an estimate only when there are at least three distinct
+observations spanning at least 24 hours within the same active key-budget
+window and cap. The latest observation must be no more than 24 hours old.
+The start and reset must come from gateway budget metadata (possibly from an
+explicit gateway duration), not a calendar guess. No project, tenant, or
+organization cap is substituted for the key budget.
+
+The estimate extends the average rate between the oldest and newest usable
+observations to the reset. It is not a prediction of actual spend or an
+enforcement limit. A decrease in the counter within the same known window
+or a gap in usable metadata prevents comparing across it. Old records
+without budget-window metadata remain usable for history but not forecasts.
+Use `aix spend work --record --refresh` to collect new observations.
 
 ## Gateway status
 

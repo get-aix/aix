@@ -46,6 +46,15 @@ different `data` object: `profile`, `window_secs`, `coverage`, and
 Snapshots are not daily costs or a complete transaction history. The
 ordinary `aix spend --json` response is unchanged.
 
+## Spend forecast
+
+`aix spend --forecast --json` returns the usual `spend` envelope and a
+`data.profile` plus a `data.status` of `estimated` or `insufficient_data`.
+Estimated results include the observed date range, reset timestamp,
+sample count, the last key spend and key budget, and a linear estimate
+(`estimated_at_reset_usd`, `estimated_over_budget`). An unavailable estimate
+contains a machine-readable `reason`, not a fabricated price or limit.
+
 ## Budget fields
 
 `spend.data` keeps its original `{ "spend": 41.53, "max_budget": 100.0 }`

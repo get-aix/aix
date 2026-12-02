@@ -152,6 +152,7 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             profile,
             history,
             record,
+            forecast,
             no_cache,
             max_age,
         } => {
@@ -162,6 +163,7 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
                 CachePolicy::from_flags(no_cache, max_age),
                 history,
                 record,
+                forecast,
             )
             .await
         }
