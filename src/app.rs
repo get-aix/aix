@@ -332,6 +332,26 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             )
             .await
         }
+        Command::Fix(args) => {
+            crate::commands::shell_assistant::diagnose(
+                crate::commands::shell_assistant::Diagnostic::Fix,
+                request_options_for(None),
+                config_path,
+                json,
+                args,
+            )
+            .await
+        }
+        Command::Explain(args) => {
+            crate::commands::shell_assistant::diagnose(
+                crate::commands::shell_assistant::Diagnostic::Explain,
+                request_options_for(None),
+                config_path,
+                json,
+                args,
+            )
+            .await
+        }
         Command::Prompt {
             name,
             list,

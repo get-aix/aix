@@ -118,6 +118,24 @@ response, terminal control sequence, or unsupported suggestion is rejected
 instead of being printed. JSON uses the standard inference response envelope
 with the command suggestion in `data.content`.
 
+## Explain or diagnose a terminal excerpt
+
+`aix fix` and `aix explain` accept either a text argument or explicit
+`--stdin`. They send at most 16 KiB of selected UTF-8 input to the gateway
+for your profile. Neither reads shell history, collects the last command,
+opens logs automatically, or executes a suggested fix.
+
+```sh
+aix explain "git status --short --branch"
+aix fix "error: could not locate the configuration file"
+# With an already reviewed excerpt:
+aix fix --stdin < reviewed-error.txt
+```
+
+Check or redact log excerpts before sending them. Input and output are not
+stored by these commands; the selected gateway has its own data and logging
+policies. JSON reports use the same inference envelope as `aix ask`.
+
 ## Explicit credential export with `aix env`
 
 `aix env` is available for workflows that intentionally need credential

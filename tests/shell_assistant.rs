@@ -107,3 +107,64 @@ async fn cmd_rejects_multiline_or_terminal_control_responses_without_echoing_the
             .stderr(predicates::str::contains("hidden-fragment").not());
     }
 }
+
+#[tokio::test]
+async fn fix_sends_only_explicitly_piped_excerpt_and_returns_diagnostic_text() {
+    let server = MockServer::start().await;
+    mock_reply(&server, "File not found.\nCheck the path.").await;
+    let dir = assert_fs::TempDir::new().unwrap();
+    let file = config(&dir, &server.uri());
+    aix(&file)
+        .args(["fix", "--stdin"])
+        .write_stdin("error: cannot open ./missing\n")
+        .assert()
+        .success()
+        .stdout("File not found.\nCheck the path.\n");
+    let requests = server.received_requests().await.unwrap();
+    let payload: Value = serde_json::from_slice(&requests[0].body).unwrap();
+    assert_eq!(
+        payload["messages"][1]["content"],
+        "error: cannot open ./missing"
+    );
+    assert!(payload["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("Diagnose"));
+}
+
+#[tokio::test]
+async fn explain_preserves_explicit_text_but_ignores_unselected_stdin() {
+    let server = MockServer::start().await;
+    mock_reply(&server, "The command lists files.").await;
+    let dir = assert_fs::TempDir::new().unwrap();
+    let file = config(&dir, &server.uri());
+    let output = aix(&file)
+        .args(["explain", "--json", "ls -la"])
+        .write_stdin("UNSELECTED-PRIVATE-INPUT")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let output: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(output["command"], "explain");
+    let requests = server.received_requests().await.unwrap();
+    let payload: Value = serde_json::from_slice(&requests[0].body).unwrap();
+    assert_eq!(payload["messages"][1]["content"], "ls -la");
+    assert!(!payload.to_string().contains("UNSELECTED-PRIVATE-INPUT"));
+}
+
+#[tokio::test]
+async fn fix_rejects_oversized_input_before_contacting_the_gateway() {
+    let server = MockServer::start().await;
+    let dir = assert_fs::TempDir::new().unwrap();
+    let file = config(&dir, &server.uri());
+    aix(&file)
+        .args(["fix", "--stdin"])
+        .write_stdin(vec![b'x'; 16 * 1024 + 1])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicates::str::contains("input exceeds 16 KiB"));
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
