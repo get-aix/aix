@@ -1,5 +1,5 @@
 use super::failure::safe_load_failure;
-use super::report::{print_human, DoctorCheck, DoctorReport};
+use super::report::{print_human, print_visual, DoctorCheck, DoctorReport};
 use super::{check_gateway, check_sources, elapsed_ms};
 use crate::config::{self, Config};
 use crate::error::{AixError, DoctorFailureCategory};
@@ -172,20 +172,28 @@ pub(crate) async fn run(path: Option<PathBuf>, json: bool, timeout: Duration) ->
         if json {
             output::print_json_to("doctor", report, &mut stderr)?;
         } else {
-            print_all(&report, &mut stderr)?;
+            print_all(&report, &mut stderr, crate::output::human::enabled_stderr())?;
         }
         return Err(AixError::DoctorChecksFailed { category }.into());
     }
     if json {
         output::print_json("doctor", report)?;
     } else {
-        print_all(&report, &mut std::io::stdout().lock())?;
+        print_all(
+            &report,
+            &mut std::io::stdout().lock(),
+            crate::output::human::enabled(),
+        )?;
     }
     Ok(())
 }
 
-fn print_all(report: &AllOutput<'_>, output: &mut impl Write) -> std::io::Result<()> {
-    print_human(report.config_checks, output)?;
+fn print_all(report: &AllOutput<'_>, output: &mut impl Write, visual: bool) -> std::io::Result<()> {
+    let print_checks = if visual { print_visual } else { print_human };
+    if visual {
+        writeln!(output, "Diagnostics · all profiles")?;
+    }
+    print_checks(report.config_checks, output)?;
     for profile in report.profiles {
         // Debug quoting prevents profile names from emitting control sequences.
         writeln!(
@@ -194,7 +202,7 @@ fn print_all(report: &AllOutput<'_>, output: &mut impl Write) -> std::io::Result
             profile.status.label(),
             profile.name
         )?;
-        print_human(&profile.checks, output)?;
+        print_checks(&profile.checks, output)?;
     }
     Ok(())
 }

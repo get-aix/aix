@@ -21,9 +21,10 @@ pub(crate) struct GateOptions {
 }
 
 pub(crate) async fn run(options: GateOptions) -> Result<()> {
+    let policy = options.policy.clone();
     let preflight = preflight(options).await;
     let failure_category = preflight.report.failure_category;
-    report::print_report(&preflight.report, preflight.json)?;
+    report::print_report(&preflight.report, preflight.json, &policy)?;
 
     match failure_category {
         Some(category) => Err(AixError::GateChecksFailed { category }.into()),

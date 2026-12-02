@@ -1,5 +1,5 @@
 use crate::error::GateFailureCategory;
-use crate::output;
+use crate::output::{self, human};
 use color_eyre::Result;
 use serde::Serialize;
 use serde_json::Value;
@@ -99,7 +99,7 @@ enum CheckStatus {
     NotApplicable,
 }
 
-pub(super) fn print_report(report: &GateReport, json: bool) -> Result<()> {
+pub(super) fn print_report(report: &GateReport, json: bool, policy: &str) -> Result<()> {
     let failed = report.failure_category.is_some();
     if json {
         let output_data = GateOutput {
@@ -113,12 +113,80 @@ pub(super) fn print_report(report: &GateReport, json: bool) -> Result<()> {
         }
     } else if failed {
         let mut stderr = std::io::stderr().lock();
-        print_human(&report.checks, &mut stderr)?;
+        if human::enabled_stderr() {
+            print_visual(report, policy, &mut stderr)?;
+        } else {
+            print_human(&report.checks, &mut stderr)?;
+        }
     } else {
         let mut stdout = std::io::stdout().lock();
-        print_human(&report.checks, &mut stdout)?;
+        if human::enabled() {
+            print_visual(report, policy, &mut stdout)?;
+        } else {
+            print_human(&report.checks, &mut stdout)?;
+        }
     }
     Ok(())
+}
+
+fn print_visual(report: &GateReport, policy: &str, output: &mut impl Write) -> io::Result<()> {
+    writeln!(output, "Policy preflight · {}", human::sanitize(policy))?;
+    for (index, check) in report.checks.iter().enumerate() {
+        let branch = if index + 1 == report.checks.len() {
+            "└─"
+        } else {
+            "├─"
+        };
+        let status = match check.status {
+            CheckStatus::Pass => "✓ Pass",
+            CheckStatus::Fail => "× Fail",
+            CheckStatus::Skipped => "— Skip",
+            CheckStatus::NotApplicable => "— N/A",
+        };
+        let detail = policy_detail(check);
+        writeln!(
+            output,
+            "{branch} {status} · {}: {}{detail}",
+            check.name.replace('_', " "),
+            human::sanitize(&check.message)
+        )?;
+    }
+    writeln!(
+        output,
+        "{}",
+        if report.failure_category.is_some() {
+            "× Preflight failed"
+        } else {
+            "✓ Preflight passed"
+        }
+    )
+}
+
+// Allow only known policy metadata. Never dump arbitrary check details into
+// a terminal: other check details may describe gateway or credential probes.
+fn policy_detail(check: &GateCheck) -> String {
+    let Some(details) = &check.details else {
+        return String::new();
+    };
+    let value = match check.name {
+        "profile" => details["name"]
+            .as_str()
+            .or_else(|| details["effective_profile"].as_str())
+            .map(human::sanitize),
+        "duration" => details["max_duration"].as_str().map(human::sanitize),
+        "models" => details["required"].as_array().map(|models| {
+            models
+                .iter()
+                .filter_map(Value::as_str)
+                .map(human::sanitize)
+                .collect::<Vec<_>>()
+                .join(", ")
+        }),
+        _ => None,
+    };
+    value
+        .filter(|value| !value.is_empty())
+        .map_or_else(String::new, |value| format!(" · {value}"))
 }
 
 fn print_human(checks: &[GateCheck], output: &mut impl Write) -> io::Result<()> {
