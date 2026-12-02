@@ -182,6 +182,20 @@ or a gap in usable metadata prevents comparing across it. Old records
 without budget-window metadata remain usable for history but not forecasts.
 Use `aix spend work --record --refresh` to collect new observations.
 
+### Spend comparison and CSV export
+
+`aix spend work --compare` compares the first and last observations in the
+latest continuous key-budget series. It needs two distinct observations
+with the same key-budget window and cap and never reports a difference
+across a counter decrease or a change in window metadata. Its result is an
+observed counter increase, not a daily total, forecast, or bill.
+
+`aix spend work --export csv` writes two CSV columns (`observed_at` and
+`key_spent_usd`) for the last seven days. Combine it with
+`--history 30d` to change the window. The export only writes CSV to stdout,
+with no profile labels or credentials, and cannot be combined with `--json`.
+Comparison and export read only local snapshots.
+
 ## Gateway status
 
 `aix status` gives a one-screen overview of the selected profile, a live

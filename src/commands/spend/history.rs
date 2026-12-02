@@ -28,12 +28,18 @@ struct HistoryPoint {
     key_spent_usd: f64,
 }
 
+pub(super) enum Format {
+    Human,
+    Json,
+    Csv,
+}
+
 pub(super) fn run(
     cache: &Cache,
     base_url: &str,
     api_key: &str,
     profile: ProfileData,
-    json: bool,
+    format: Format,
     window_secs: u64,
 ) -> Result<()> {
     let now = now_secs();
@@ -66,10 +72,20 @@ pub(super) fn run(
         coverage,
         snapshots,
     };
-    if json {
-        output::print_json("spend", report)?;
-    } else {
-        print_human(&report);
+    match format {
+        Format::Json => output::print_json("spend", report)?,
+        Format::Human => print_human(&report),
+        Format::Csv => {
+            // Timestamps and numbers are already canonical: no profile
+            // labels, upstream strings, or spreadsheet formula inputs.
+            println!("observed_at,key_spent_usd");
+            for snapshot in report.snapshots {
+                println!("{},{}", snapshot.observed_at, snapshot.key_spent_usd);
+            }
+            if matches!(report.coverage, Coverage::LocalHistoryUnavailable) {
+                eprintln!("The local spend history could not be read.");
+            }
+        }
     }
     Ok(())
 }

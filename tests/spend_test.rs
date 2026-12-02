@@ -526,6 +526,10 @@ fn spend_history_rejects_live_only_flags_and_invalid_windows() {
     for args in [
         vec!["spend", "--history", "7d", "--refresh"],
         vec!["spend", "--history", "7d", "--record"],
+        vec!["spend", "--compare", "--forecast"],
+        vec!["spend", "--export", "csv", "--record"],
+        vec!["--json", "spend", "--export", "csv"],
+        vec!["spend", "--export", "csv", "--json"],
         vec!["spend", "--history", "7d", "--max-age", "5m"],
         vec!["spend", "--history", "0d"],
         vec!["spend", "--history", "91d"],
@@ -602,4 +606,30 @@ async fn spend_forecast_uses_only_recorded_key_budget_and_reads_locally() {
     assert!(data["estimated_at_reset_usd"].as_f64().unwrap() > 101.0);
     assert_eq!(data["estimated_over_budget"], true);
     assert!(!outcome.to_string().contains(API_KEY));
+    let compared = invoke(
+        &config,
+        cache_dir.path(),
+        &["spend", "test", "--compare", "--json"],
+    );
+    assert!(compared.status.success(), "{compared:?}");
+    let compared: Value = serde_json::from_slice(&compared.stdout).unwrap();
+    assert_eq!(compared["data"]["status"], "observed");
+    assert_eq!(compared["data"]["first_key_spent_usd"], 1.53);
+    assert_eq!(compared["data"]["last_key_spent_usd"], 41.53);
+    assert_eq!(compared["data"]["observed_increase_usd"], 40.0);
+
+    let exported = invoke(
+        &config,
+        cache_dir.path(),
+        &["spend", "test", "--history", "7d", "--export", "csv"],
+    );
+    assert!(exported.status.success(), "{exported:?}");
+    let csv = String::from_utf8(exported.stdout).unwrap();
+    let rows: Vec<_> = csv.lines().collect();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0], "observed_at,key_spent_usd");
+    assert!(rows[1].ends_with("Z,1.53"));
+    assert!(rows[2].ends_with("Z,21.53"));
+    assert!(rows[3].ends_with("Z,41.53"));
+    assert!(!csv.contains(API_KEY));
 }
