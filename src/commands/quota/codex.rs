@@ -93,6 +93,16 @@ pub async fn run(timeout: Duration, json: bool) -> Result<()> {
                     );
                 }
                 println!();
+                if output::human::enabled() {
+                    let remaining = 100.0 - window.used_percent;
+                    println!(
+                        "{}",
+                        super::snapshot_bar(
+                            window.used_percent,
+                            &format!("{remaining:.1}% remaining")
+                        )
+                    );
+                }
             }
         }
     }

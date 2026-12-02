@@ -57,6 +57,13 @@ impl Window {
                 .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
                 .unwrap_or_default();
             println!("{label}: {percent}% used (resets {reset})");
+            if output::human::enabled() {
+                let remaining = 100.0 - percent;
+                println!(
+                    "{}",
+                    super::snapshot_bar(percent, &format!("{remaining:.1}% remaining"))
+                );
+            }
         } else {
             println!("{label}: unknown");
         }

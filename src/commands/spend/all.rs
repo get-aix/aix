@@ -173,6 +173,57 @@ fn resolve(cfg: &config::Config, profile_name: &str) -> Result<ScopedKey, AixErr
 impl AllSpend {
     fn print_human(&self) {
         println!("Spend by configured API key (no combined total)");
+        if output::human::enabled() {
+            let rows = self
+                .profiles
+                .iter()
+                .map(|row| {
+                    let (amount, limit, detail) = match &row.outcome {
+                        Outcome::Available {
+                            key_spent_usd,
+                            key_budget_usd,
+                            source,
+                            ..
+                        } => {
+                            let amount = format!("${key_spent_usd:.2}");
+                            let limit = key_budget_usd
+                                .map_or_else(|| "—".into(), |limit| format!("${limit:.2}"));
+                            let detail = match key_budget_usd {
+                                Some(limit) if *key_spent_usd > *limit => format!(
+                                    "{} · over by ${:.2}",
+                                    origin(*source),
+                                    key_spent_usd - limit
+                                ),
+                                Some(limit) if *limit > 0.0 => format!(
+                                    "{} · {:.0}% used",
+                                    origin(*source),
+                                    100.0 * key_spent_usd / limit
+                                ),
+                                _ => origin(*source).into(),
+                            };
+                            (amount, limit, detail)
+                        }
+                        Outcome::SharedKey { primary_profile } => (
+                            "—".into(),
+                            "—".into(),
+                            format!("same key as {primary_profile}"),
+                        ),
+                        Outcome::Unsupported { code } => {
+                            ("—".into(), "—".into(), format!("unsupported ({code})"))
+                        }
+                        Outcome::Failed { code } => {
+                            ("—".into(), "—".into(), format!("failed ({code})"))
+                        }
+                    };
+                    vec![row.profile.clone(), amount, limit, detail]
+                })
+                .collect::<Vec<_>>();
+            println!(
+                "{}",
+                output::human::table(&["Profile", "Key spend", "Key budget", "State"], &rows)
+            );
+            return;
+        }
         for row in &self.profiles {
             let detail = match &row.outcome {
                 Outcome::Available {
@@ -195,5 +246,13 @@ impl AllSpend {
             };
             println!("  {}: {detail}", row.profile);
         }
+    }
+}
+
+fn origin(source: SpendSource) -> &'static str {
+    if source == SpendSource::Cache {
+        "cached"
+    } else {
+        "live"
     }
 }
