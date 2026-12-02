@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
 
+mod display;
 mod streaming;
 
 const MAX_MODELS: usize = 3;
@@ -185,6 +186,10 @@ pub(crate) async fn run(
 
     if json {
         return output::print_json("bench", report);
+    }
+    if output::human::enabled() {
+        print!("{}", display::render(&report));
+        return Ok(());
     }
     println!("Benchmark: {:?} · {}", suite, report.profile);
     println!(

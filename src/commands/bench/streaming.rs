@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 #[derive(Default, Serialize)]
 pub(super) struct Metrics {
-    time_to_first_text_ms: Option<u64>,
-    reported_output_tokens_per_second: Option<f64>,
+    pub(super) time_to_first_text_ms: Option<u64>,
+    pub(super) reported_output_tokens_per_second: Option<f64>,
 }
 
 impl Metrics {
