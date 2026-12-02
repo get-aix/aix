@@ -1114,3 +1114,78 @@ async fn ask_stream_failure_does_not_log_gateway_error_content() {
     assert!(!stderr.contains("test-secret-key"));
     assert!(!stderr.contains("private detail"));
 }
+
+#[tokio::test]
+async fn ask_interactive_keeps_history_only_for_this_process() {
+    fn request(messages: serde_json::Value) -> serde_json::Value {
+        json!({ "model": "example-model", "messages": messages })
+    }
+
+    let server = MockServer::start().await;
+    let first = json!({ "role": "user", "content": "first private question" });
+    let second = json!({ "role": "user", "content": "second private question" });
+    let first_reply = json!({ "role": "assistant", "content": "first reply" });
+    let system = json!({ "role": "system", "content": "session guidance" });
+    for (messages, reply) in [
+        (json!([system, first]), "first reply"),
+        (json!([system, first, first_reply, second]), "second reply"),
+        (
+            json!([{"role": "user", "content": "new process question"}]),
+            "fresh reply",
+        ),
+    ] {
+        Mock::given(method("POST"))
+            .and(path("/v1/chat/completions"))
+            .and(body_json(request(messages)))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "choices": [{ "message": { "content": reply } }]
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+
+    let dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), "[models]\ndefault = \"example-model\"");
+    let run = |first_prompt: &str, with_system| {
+        let mut command = cmd();
+        command
+            .env("XDG_CACHE_HOME", dir.path())
+            .env("XDG_DATA_HOME", dir.path())
+            .env("XDG_STATE_HOME", dir.path())
+            .args(["--config", config.to_str().unwrap(), "ask", "--interactive"]);
+        if with_system {
+            command.args(["--system", "session guidance"]);
+        }
+        command.arg(first_prompt);
+        command
+    };
+    let output = run("first private question", true)
+        .write_stdin("\nsecond private question\r\n")
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"first reply\nsecond reply\n");
+    assert!(output.stderr.is_empty());
+
+    let output = run("new process question", false).write_stdin("").unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"fresh reply\n");
+    assert!(output.stderr.is_empty());
+    let saved: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(saved, ["aix.toml"]);
+}
+
+#[test]
+fn ask_interactive_rejects_incompatible_output_modes() {
+    for flag in ["--json", "--stream", "--raw"] {
+        let output = cmd()
+            .args(["ask", flag, "--interactive", "question"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+    }
+}
