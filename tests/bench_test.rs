@@ -333,3 +333,55 @@ async fn streaming_does_not_invent_usage_or_retry_unavailable_streams() {
         assert!(row["estimated_cost_from_reported_tokens_usd"].is_null());
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn benchmark_plan_uses_rich_tty_and_preserves_plain_explicitly() {
+    use nix::pty::openpty;
+    use nix::sys::termios::{cfmakeraw, tcgetattr, tcsetattr, SetArg};
+    use std::fs::File;
+    use std::io::Read;
+    use std::process::{Command as StdCommand, Stdio};
+
+    let dir = TempDir::new().unwrap();
+    let path = config(&dir, "http://127.0.0.1:1");
+    let run = |plain: bool| {
+        let pty = openpty(None, None).unwrap();
+        let mut settings = tcgetattr(&pty.slave).unwrap();
+        cfmakeraw(&mut settings);
+        tcsetattr(&pty.slave, SetArg::TCSANOW, &settings).unwrap();
+        let mut command = StdCommand::new(env!("CARGO_BIN_EXE_aix"));
+        command
+            .env("TERM", "xterm")
+            .env("NO_COLOR", "1")
+            .env_remove("AIX_PROFILE")
+            .arg("--config")
+            .arg(&path)
+            .args(["bench", "--suite", "streaming", "--models", "fast"])
+            .stdout(Stdio::from(File::from(pty.slave)));
+        if plain {
+            command.arg("--plain");
+        }
+        let status = command.status().unwrap();
+        assert!(status.success());
+        drop(command);
+        let mut master = File::from(pty.master);
+        let mut output = Vec::new();
+        // On Linux the master reports EIO after the last slave closes.
+        match master.read_to_end(&mut output) {
+            Ok(_) => {}
+            Err(err) if err.raw_os_error() == Some(nix::libc::EIO) => {}
+            Err(err) => panic!("read terminal: {err}"),
+        }
+        String::from_utf8(output).unwrap()
+    };
+
+    let rich = run(false);
+    assert!(rich.contains("Benchmark · streaming · test"), "{rich}");
+    assert!(rich.contains("Plan only. No gateway was contacted."));
+    assert!(!rich.contains('\x1b'));
+
+    let plain = run(true);
+    assert!(plain.contains("Benchmark: Streaming · test"), "{plain}");
+    assert!(plain.contains("Plan only. No gateway was contacted."));
+}
