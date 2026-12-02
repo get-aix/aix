@@ -3,24 +3,40 @@ use crate::inference;
 use color_eyre::Result;
 use std::io::IsTerminal;
 use std::path::PathBuf;
+use std::time::Instant;
+
+pub(crate) struct Options {
+    pub(crate) model: Option<String>,
+    pub(crate) system: Option<String>,
+    pub(crate) files: Vec<PathBuf>,
+    pub(crate) raw: bool,
+    pub(crate) stats: bool,
+    pub(crate) prompt: Option<String>,
+}
 
 pub async fn run(
-    options: GatewayRequestOptions,
+    request_options: GatewayRequestOptions,
     config_path: Option<PathBuf>,
     json_output: bool,
-    requested_model: Option<String>,
-    system: Option<String>,
-    files: Vec<PathBuf>,
-    prompt: Option<String>,
+    options: Options,
 ) -> Result<()> {
     inference::validate_input_shape(
-        prompt.is_some(),
-        !files.is_empty(),
+        options.prompt.is_some(),
+        !options.files.is_empty(),
         std::io::stdin().is_terminal(),
     )?;
     let cfg = inference::load_config(config_path.as_deref())?;
-    let options = inference::prepare_request_options(&cfg, options)?;
-    let messages = inference::collect_messages(system, prompt, &files)?;
-    let result = inference::execute(&cfg, options, requested_model.as_deref(), messages).await?;
-    inference::print_result("ask", json_output, result)
+    let request_options = inference::prepare_request_options(&cfg, request_options)?;
+    let messages = inference::collect_messages(options.system, options.prompt, &options.files)?;
+    let started = Instant::now();
+    let result =
+        inference::execute(&cfg, request_options, options.model.as_deref(), messages).await?;
+    if options.stats {
+        result.print_stats(started.elapsed())?;
+    }
+    if options.raw {
+        result.write_text(false)
+    } else {
+        inference::print_result("ask", json_output, result)
+    }
 }
