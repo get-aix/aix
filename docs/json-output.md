@@ -1,6 +1,6 @@
 # JSON output and exit codes
 
-The global `--json` flag is currently supported by `current`, `segment`, `profiles`, `policies`, `policy`, `spend`, `models`, `status`, `doctor`, `gate`, `usage`, `ask`, `cmd`, `fix`, `explain`, `prompt`, `runs`, and `auth status`. It can appear before or after the command. Existing JSON forms remain supported. Other commands with their own output options, such as `aix env --format json`, keep those existing formats; using the global `--json` flag with an unsupported command is a validation error.
+The global `--json` flag is currently supported by `current`, `segment`, `profiles`, `policies`, `policy`, `spend`, `models`, `status`, `doctor`, `gate`, `usage`, `ask`, `cmd`, `fix`, `explain`, `prompt`, `task`, `runs`, and `auth status`. It can appear before or after the command. Existing JSON forms remain supported. Other commands with their own output options, such as `aix env --format json`, keep those existing formats; using the global `--json` flag with an unsupported command is a validation error.
 
 JSON mode writes exactly one JSON document to stdout on success unless a watch mode explicitly documents newline-delimited output. Errors and diagnostics go to stderr, and a failed JSON command leaves stdout empty; `doctor` sends its failed-check report to stderr so callers can inspect the findings there. The envelope is owned by `aix`:
 
@@ -80,6 +80,15 @@ config is not necessarily fully valid. `gateway_checks` and
 `credential_checks` are `not_run`, not pass or fail. The inventory includes
 counts and states but no names, labels, paths, or credentials.
 This mode prints the report on stdout even if config parsing fails.
+
+## Task workflows
+
+`aix task --list --json` returns the sorted names. `aix task NAME --dry-run
+--json` returns the configured input argument vector, resolved profile and
+model, input limits, and whether stdout is sent when the task runs. An actual
+task run uses the same `model`, `content`, and `usage` data as `ask`, with
+`command: "task"`. It does not include raw command stdout as a separate field.
+See [Tasks](tasks.md).
 
 ## Budget fields
 

@@ -361,7 +361,7 @@ pub enum AixError {
     ShellExtraArgs,
 
     #[error(
-        "JSON output is only supported by `aix current`, `aix profiles`, `aix policies`, `aix policy show`, `aix spend`, `aix models`, `aix status`, `aix doctor`, `aix gate`, `aix usage`, `aix ask`, `aix prompt`, `aix auth status`, and `aix runs`"
+        "JSON output is only supported by `aix current`, `aix profiles`, `aix policies`, `aix policy show`, `aix spend`, `aix models`, `aix status`, `aix doctor`, `aix gate`, `aix usage`, `aix ask`, `aix prompt`, `aix task`, `aix auth status`, and `aix runs`"
     )]
     JsonUnsupportedCommand,
 
@@ -379,6 +379,39 @@ pub enum AixError {
 
     #[error("`aix doctor --all` cannot be used with an explicit --profile")]
     DoctorAllProfileConflict,
+
+    #[error("task {name:?} has an invalid {field} field")]
+    InvalidTaskDefinition { name: String, field: &'static str },
+
+    #[error("task {0:?} was not found; run `aix task --list`")]
+    TaskNotFound(String),
+
+    #[error("tasks require an absolute configured file path")]
+    TaskConfigPathNotAbsolute,
+
+    #[error("the explicit --profile conflicts with this task's fixed profile")]
+    TaskProfileConflict,
+
+    #[error("this task requires a non-subscription API-key profile")]
+    TaskApiKeyProfileRequired,
+
+    #[error("the configured task input executable was not found in an absolute PATH directory")]
+    TaskInputExecutableNotFound,
+
+    #[error("could not execute or read the configured task input")]
+    TaskInputIo,
+
+    #[error("the configured task input exited unsuccessfully")]
+    TaskInputFailed,
+
+    #[error("the configured task input exceeded the time limit")]
+    TaskInputTimedOut,
+
+    #[error("the configured task input exceeded the byte limit")]
+    TaskInputTooLarge,
+
+    #[error("the configured task input did not produce nonempty UTF-8 text")]
+    TaskInputInvalidText,
 
     #[error("invalid usage date range: {reason}")]
     InvalidUsageRange { reason: String },
@@ -552,6 +585,13 @@ impl AixError {
             | Self::StatusAllProfileConflict
             | Self::SpendExportJsonConflict
             | Self::DoctorAllProfileConflict
+            | Self::InvalidTaskDefinition { .. }
+            | Self::TaskNotFound(..)
+            | Self::TaskConfigPathNotAbsolute
+            | Self::TaskProfileConflict
+            | Self::TaskApiKeyProfileRequired
+            | Self::TaskInputExecutableNotFound
+            | Self::TaskInputInvalidText
             | Self::InvalidUsageRange { .. }
             | Self::UsageProfileConflict
             | Self::UsageExportConflict
@@ -595,7 +635,11 @@ impl AixError {
             | Self::ProcessWait { .. }
             | Self::RunHistoryIo { .. }
             | Self::RunRecordSerialization(_)
-            | Self::RunInterruptHandler(_) => 1,
+            | Self::RunInterruptHandler(_)
+            | Self::TaskInputIo
+            | Self::TaskInputFailed
+            | Self::TaskInputTimedOut
+            | Self::TaskInputTooLarge => 1,
         }
     }
 }

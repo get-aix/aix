@@ -464,6 +464,22 @@ pub enum Command {
         #[arg(long = "file", value_name = "PATH", requires = "name")]
         files: Vec<PathBuf>,
     },
+    /// Run a configured local-input workflow, or preview available workflows
+    Task {
+        /// Configured task name
+        #[arg(
+            value_name = "NAME",
+            required_unless_present = "list",
+            conflicts_with = "list"
+        )]
+        name: Option<String>,
+        /// List task names without running input commands
+        #[arg(long)]
+        list: bool,
+        /// Inspect the configured input and destination without executing or uploading
+        #[arg(long, requires = "name")]
+        dry_run: bool,
+    },
     /// Run a command with profile credentials and durable run history
     Run {
         /// Apply a declarative run policy with locally enforceable constraints
@@ -663,6 +679,7 @@ impl Command {
                 | Self::Fix(_)
                 | Self::Explain(_)
                 | Self::Prompt { .. }
+                | Self::Task { .. }
                 | Self::Runs { .. }
                 | Self::Auth {
                     action: AuthAction::Status { .. }
@@ -707,6 +724,7 @@ impl Command {
             Self::Fix(_) => "fix",
             Self::Explain(_) => "explain",
             Self::Prompt { .. } => "prompt",
+            Self::Task { .. } => "task",
             Self::Run { .. } => "run",
             Self::Runs {
                 action: Some(RunsAction::Show { .. }),

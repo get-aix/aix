@@ -438,6 +438,21 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             )
             .await
         }
+        Command::Task {
+            name,
+            list,
+            dry_run,
+        } => {
+            crate::commands::task::run(
+                request_options_for(None),
+                explicit_global_profile,
+                config_path,
+                json,
+                name.filter(|_| !list),
+                dry_run,
+            )
+            .await
+        }
         Command::Run {
             policy,
             name,
