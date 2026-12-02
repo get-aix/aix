@@ -95,6 +95,36 @@ pub(crate) async fn execute(
     })
 }
 
+impl InferenceOutput {
+    pub(crate) fn write_text(&self, trailing_newline: bool) -> Result<()> {
+        let mut stdout = std::io::stdout().lock();
+        stdout.write_all(self.content.as_bytes())?;
+        if trailing_newline && !self.content.ends_with('\n') {
+            stdout.write_all(b"\n")?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn print_stats(&self, elapsed: std::time::Duration) -> Result<()> {
+        fn count(value: Option<u64>) -> String {
+            value.map_or_else(|| "unavailable".into(), |value| value.to_string())
+        }
+
+        // Debug formatting escapes terminal control characters in arbitrary model IDs.
+        let mut stderr = std::io::stderr().lock();
+        writeln!(
+            stderr,
+            "aix ask: model={:?} duration_ms={} input_tokens={} output_tokens={} total_tokens={}",
+            self.model,
+            elapsed.as_millis(),
+            count(self.usage.prompt_tokens),
+            count(self.usage.completion_tokens),
+            count(self.usage.total_tokens),
+        )?;
+        Ok(())
+    }
+}
+
 pub(crate) fn print_result(
     command: &str,
     json_output: bool,
@@ -103,11 +133,7 @@ pub(crate) fn print_result(
     if json_output {
         output::print_json(command, result)?;
     } else {
-        let mut stdout = std::io::stdout().lock();
-        stdout.write_all(result.content.as_bytes())?;
-        if !result.content.ends_with('\n') {
-            stdout.write_all(b"\n")?;
-        }
+        result.write_text(true)?;
     }
     Ok(())
 }

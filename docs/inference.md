@@ -24,6 +24,17 @@ Input to `ask` and `prompt` is sent to the configured gateway. Only the instruct
 
 Human output contains only the assistant's text and a trailing newline. Use `--json` for the stable aix JSON envelope, which includes the resolved model, assistant content, and token usage (null when the gateway omits a field).
 
+Use `aix ask --raw` for exactly the assistant text (no added newline); it cannot
+be combined with `--json`. Use `aix ask --stats` to print the selected model,
+elapsed request time and gateway-reported token counts to stderr. Stats can be
+combined with raw or JSON output, leaving stdout unchanged. Missing counts are
+shown as unavailable; aix does not estimate tokens or costs.
+
+```sh
+aix ask --raw --stats "Output only the identifier" > identifier.txt
+aix ask --json --stats "Summarize this request" | jq '.data.content'
+```
+
 ## Reusable prompt presets
 
 Define named instructions under `[prompts.<name>]` to reuse them with `aix prompt`:

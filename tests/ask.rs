@@ -933,3 +933,59 @@ async fn ask_does_not_discover_neighboring_files_or_git_state() {
     );
     assert_eq!(output.stdout, b"It gradually increases the sending rate.\n");
 }
+
+#[tokio::test]
+async fn ask_raw_and_stats_keep_stdout_and_stderr_separate() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "choices": [{ "message": { "content": "answer" } }],
+            "usage": { "prompt_tokens": 0, "completion_tokens": 3 }
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), "[models]\ndefault = \"example-model\"");
+
+    for format in ["--raw", "--json"] {
+        let output = cmd()
+            .args([
+                "--config",
+                config.to_str().unwrap(),
+                "ask",
+                format,
+                "--stats",
+                "private prompt",
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        if format == "--raw" {
+            assert_eq!(output.stdout, b"answer");
+        } else {
+            let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(value["data"]["content"], "answer");
+            assert_eq!(value["data"]["usage"]["prompt_tokens"], 0);
+        }
+        let stats = String::from_utf8(output.stderr).unwrap();
+        assert!(stats.contains("model=\"example-model\""));
+        assert!(stats.contains("duration_ms="));
+        assert!(stats.contains("input_tokens=0 output_tokens=3 total_tokens=unavailable"));
+        assert!(!stats.contains("private prompt"));
+        assert!(!stats.contains("test-secret-key"));
+    }
+}
+
+#[test]
+fn ask_rejects_raw_with_json_in_either_position() {
+    for args in [
+        ["--json", "ask", "--raw", "question"],
+        ["ask", "--raw", "--json", "question"],
+    ] {
+        let output = cmd().args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+    }
+}

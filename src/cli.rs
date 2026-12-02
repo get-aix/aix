@@ -264,6 +264,12 @@ pub enum Command {
         /// Explicit file to include as context (may be repeated)
         #[arg(long = "file", value_name = "PATH")]
         files: Vec<PathBuf>,
+        /// Write assistant text exactly as received, without adding a trailing newline
+        #[arg(long, conflicts_with = "json")]
+        raw: bool,
+        /// Write model, token usage, and request duration to stderr
+        #[arg(long)]
+        stats: bool,
         /// User instruction
         prompt: Option<String>,
     },

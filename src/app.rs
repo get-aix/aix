@@ -217,16 +217,22 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             model,
             system,
             files,
+            raw,
+            stats,
             prompt,
         } => {
             crate::commands::ask::run(
                 request_options_for(None),
                 config_path,
                 json,
-                model,
-                system,
-                files,
-                prompt,
+                crate::commands::ask::Options {
+                    model,
+                    system,
+                    files,
+                    raw,
+                    stats,
+                    prompt,
+                },
             )
             .await
         }
