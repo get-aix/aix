@@ -113,6 +113,8 @@ pub async fn run(command: UsageOptions) -> Result<()> {
         local_report.print_csv()?;
     } else if json {
         output::print_json("usage", local_report)?;
+    } else if output::human::enabled() {
+        print!("{}", local_report.render_visual());
     } else {
         local_report.print_human();
     }

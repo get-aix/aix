@@ -1,5 +1,6 @@
 mod comparison;
 mod csv;
+mod display;
 
 use super::grouped::{self, GroupedUsage};
 use crate::cli::UsageGroupBy;

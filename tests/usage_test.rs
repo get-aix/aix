@@ -864,3 +864,99 @@ fn usage_comparison_rejects_conflicting_or_invalid_options() {
             .stderr(predicates::str::contains("--compare"));
     }
 }
+
+#[test]
+#[cfg(unix)]
+fn usage_terminal_visual_is_colorless_with_no_color_and_preserves_pipe_and_plain() {
+    use nix::pty::{openpty, Winsize};
+    use std::fs::File;
+    use std::io::Read;
+
+    let state = TempDir::new().unwrap();
+    let date = NaiveDate::from_ymd_opt(2026, 9, 2).unwrap();
+    write_local_event(
+        state.path(),
+        date,
+        LocalEventFixture {
+            event_id: "00000000-0000-4000-8000-000000000001",
+            profile: "test",
+            tool: "codex",
+            run_id: None,
+            model: Some("example/model"),
+            protocol: "openai_chat_completions",
+            outcome: "succeeded",
+            input_total: Some(40),
+            input_uncached: Some(40),
+            cache_read: Some(0),
+            cache_write: Some(0),
+            output: Some(10),
+            total: Some(50),
+        },
+    );
+    let command = || {
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_aix"));
+        cmd.env("AIX_STATE_DIR", state.path())
+            .env("TERM", "xterm-256color")
+            .env("NO_COLOR", "1")
+            .args([
+                "usage",
+                "--all",
+                "--start",
+                "2026-09-01",
+                "--end",
+                "2026-09-03",
+            ]);
+        cmd
+    };
+    let run_terminal = |extra: &[&str]| {
+        let size = Winsize {
+            ws_row: 24,
+            ws_col: 100,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        let terminal = openpty(Some(&size), None).unwrap();
+        let mut child = command()
+            .args(extra)
+            .stdout(File::from(terminal.slave))
+            .spawn()
+            .unwrap();
+        let mut bytes = vec![];
+        if let Err(error) = File::from(terminal.master).read_to_end(&mut bytes) {
+            // Linux PTYs report EIO instead of EOF when the slave closes.
+            assert_eq!(error.raw_os_error(), Some(nix::libc::EIO));
+        }
+        assert!(child.wait().unwrap().success());
+        String::from_utf8(bytes).unwrap().replace("\r\n", "\n")
+    };
+    let rich = run_terminal(&[]);
+    assert!(
+        rich.contains("Usage · all locally recorded profiles"),
+        "{rich}"
+    );
+    assert!(
+        rich.contains("Requests: 1 · Tokens: 50 · Success: 100.0%"),
+        "{rich}"
+    );
+    for expected in [
+        "Daily tokens",
+        "Token distribution",
+        "By model",
+        "example/model",
+        "By tool",
+        "codex",
+    ] {
+        assert!(rich.contains(expected), "{rich}");
+    }
+    assert!(!rich.contains('\x1b'), "{rich:?}");
+    assert!(!rich.contains("private prompt content"), "{rich}");
+
+    let piped = command().output().unwrap();
+    assert!(piped.status.success());
+    let piped = String::from_utf8(piped.stdout).unwrap();
+    assert!(piped.starts_with("Usage 2026-09-01 through 2026-09-03\n"));
+    assert_eq!(run_terminal(&["--plain"]), piped);
+
+    let json: Value = serde_json::from_str(&run_terminal(&["--json"])).unwrap();
+    assert_eq!(json["data"]["metrics"]["total_tokens"], 50);
+}
