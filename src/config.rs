@@ -29,6 +29,8 @@ pub struct Config {
     #[serde(default)]
     pub prompts: HashMap<String, PromptPreset>,
     #[serde(default)]
+    pub tasks: HashMap<String, TaskDefinition>,
+    #[serde(default)]
     pub tools: HashMap<String, Tool>,
     #[serde(default)]
     pub run_policies: HashMap<String, RunPolicy>,
@@ -352,6 +354,16 @@ pub struct ModelConfig {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct TaskDefinition {
+    pub input: Vec<String>,
+    pub prompt: String,
+    pub system: Option<String>,
+    pub model: Option<String>,
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PromptPreset {
     pub prompt: String,
     pub system: Option<String>,
@@ -532,6 +544,58 @@ pub(crate) fn validate_workspace_profiles(config: &Config) -> Result<(), AixErro
     Ok(())
 }
 
+pub(crate) fn validate_tasks(config: &Config) -> Result<(), AixError> {
+    let mut tasks: Vec<_> = config.tasks.iter().collect();
+    tasks.sort_unstable_by_key(|(name, _)| *name);
+    for (name, task) in tasks {
+        let invalid = |field| AixError::InvalidTaskDefinition {
+            name: name.clone(),
+            field,
+        };
+        if name.trim().is_empty() {
+            return Err(invalid("name"));
+        }
+        let Some(program) = task.input.first() else {
+            return Err(invalid("input"));
+        };
+        let path = Path::new(program);
+        let bare = path
+            .file_name()
+            .is_some_and(|file| file == program.as_str());
+        if program.trim().is_empty()
+            || (!path.is_absolute() && !bare)
+            || task.input.iter().any(|arg| arg.contains('\0'))
+        {
+            return Err(invalid("input"));
+        }
+        if task.prompt.trim().is_empty() {
+            return Err(invalid("prompt"));
+        }
+        if task
+            .system
+            .as_deref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
+            return Err(invalid("system"));
+        }
+        if task
+            .model
+            .as_deref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
+            return Err(invalid("model"));
+        }
+        if task
+            .profile
+            .as_ref()
+            .is_some_and(|value| !config.profiles.contains_key(value))
+        {
+            return Err(invalid("profile"));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate(config: &Config) -> Result<(), AixError> {
     validate_with_labels(config, true)
 }
@@ -556,6 +620,7 @@ fn validate_with_labels(config: &Config, resolve_labels: bool) -> Result<(), Aix
 
     validate_workspace_profiles(config)?;
     validate_models(&config.models, "models")?;
+    validate_tasks(config)?;
 
     for name in sorted_prompt_names(config) {
         if name.trim().is_empty() {
@@ -895,6 +960,11 @@ fast = "global-fast-model"
 base_url = { env = "AIX_BASE_URL" }
 provider = "litellm"
 
+[tasks.inspect]
+input = ["git", "status"]
+prompt = "Inspect status."
+profile = "work"
+
 [profiles.work]
 label = "Work"
 api_key = { env = "AIX_API_KEY" }
@@ -921,6 +991,11 @@ endpoint:
   base_url:
     env: AIX_BASE_URL
   provider: litellm
+tasks:
+  inspect:
+    input: [git, status]
+    prompt: "Inspect status."
+    profile: work
 profiles:
   work:
     label: Work
@@ -946,6 +1021,7 @@ profiles:
     "base_url": { "env": "AIX_BASE_URL" },
     "provider": "litellm"
   },
+  "tasks": { "inspect": { "input": ["git", "status"], "prompt": "Inspect status.", "profile": "work" } },
   "profiles": {
     "work": {
       "label": "Work",
@@ -969,6 +1045,7 @@ profiles:
     base_url: { env: "AIX_BASE_URL" },
     provider: "litellm",
   },
+  tasks: { inspect: { input: ["git", "status"], prompt: "Inspect status.", profile: "work" } },
   profiles: {
     work: {
       label: "Work",
@@ -1005,6 +1082,10 @@ fast = "work-fast-model"
 
     fn assert_standard(cfg: &Config) {
         assert_eq!(cfg.default_profile.as_deref(), Some("work"));
+        let task = &cfg.tasks["inspect"];
+        assert_eq!(task.input, ["git", "status"]);
+        assert_eq!(task.prompt, "Inspect status.");
+        assert_eq!(task.profile.as_deref(), Some("work"));
         assert_eq!(
             cfg.endpoint.provider,
             Some(Provider::Known(KnownProvider::LiteLlm))
@@ -1910,6 +1991,7 @@ api_key = "sk-test"
             cache: Default::default(),
             models: Default::default(),
             prompts: Default::default(),
+            tasks: Default::default(),
             tools: Default::default(),
             run_policies: Default::default(),
             routes: Default::default(),
@@ -1939,6 +2021,7 @@ api_key = "sk-test"
             cache: Default::default(),
             models: Default::default(),
             prompts: Default::default(),
+            tasks: Default::default(),
             tools: Default::default(),
             run_policies: Default::default(),
             routes: Default::default(),
@@ -1977,6 +2060,7 @@ api_key = "sk-test"
             cache: Default::default(),
             models: Default::default(),
             prompts: Default::default(),
+            tasks: Default::default(),
             tools: Default::default(),
             run_policies: Default::default(),
             routes: Default::default(),

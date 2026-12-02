@@ -46,7 +46,7 @@ zeroize     = "1"
 reqwest     = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 axum        = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 futures-util = "0.3"
-tokio       = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util", "sync"] }
+tokio       = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util", "sync", "process"] }
 owo-colors  = { version = "4", features = ["supports-colors"] }
 chrono      = { version = "0.4", default-features = false, features = ["clock", "std"] }
 uuid        = { version = "1", features = ["serde", "v4"] }

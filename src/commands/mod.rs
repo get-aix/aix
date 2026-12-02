@@ -25,6 +25,7 @@ pub mod shell;
 pub mod shell_assistant;
 pub mod spend;
 pub mod status;
+pub mod task;
 pub mod upgrade;
 pub mod usage;
 
