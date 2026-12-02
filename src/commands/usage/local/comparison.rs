@@ -3,9 +3,9 @@ use serde::Serialize;
 
 #[derive(Serialize)]
 pub(super) struct Comparison {
-    previous: Box<LocalUsageReport>,
-    request_change: Option<i128>,
-    total_token_change: Option<i128>,
+    pub(super) previous: Box<LocalUsageReport>,
+    pub(super) request_change: Option<i128>,
+    pub(super) total_token_change: Option<i128>,
 }
 
 impl LocalUsageReport {
