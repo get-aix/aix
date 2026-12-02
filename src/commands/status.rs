@@ -11,7 +11,7 @@ use crate::config;
 use crate::error::AixError;
 use crate::gateway::identity::{self, DetectedFrom};
 use crate::gateway::openai::OpenAiClient;
-use crate::output;
+use crate::output::{self, human};
 use crate::secrets::SecretString;
 use color_eyre::Result;
 use serde::Serialize;
@@ -121,6 +121,8 @@ async fn run_one(
                 &status.spend
             )
         );
+    } else if human::enabled() {
+        print_visual(&status);
     } else {
         print_human(&status);
     }
@@ -265,6 +267,108 @@ fn key_suffix(api_key: &str) -> Option<String> {
         .rev()
         .collect();
     (characters.next().is_some()).then_some(suffix)
+}
+
+fn print_visual(status: &StatusData) {
+    let name = &status.profile.name;
+    let label = &status.profile.label;
+    println!("Gateway status · {}", human::sanitize(name));
+    let gateway = &status.gateway;
+    let mut rows = vec![vec![
+        "Gateway".into(),
+        if gateway.latency_ms.is_some() {
+            "✓ Reachable".into()
+        } else {
+            "— Not checked (offline)".into()
+        },
+    ]];
+    if name != label {
+        rows.push(vec!["Profile label".into(), label.clone()]);
+    }
+    if let Some(kind) = &gateway.gateway {
+        rows.push(vec!["Gateway type".into(), kind.clone()]);
+    }
+    if let Some(provider) = &gateway.provider {
+        rows.push(vec!["Provider".into(), provider.clone()]);
+    }
+    if let Some(latency) = gateway.latency_ms {
+        rows.push(vec!["Latency".into(), format!("{latency} ms")]);
+        rows.push(vec!["Authentication".into(), "✓ Authenticated".into()]);
+    }
+    rows.push(vec![
+        "Key".into(),
+        status
+            .key_suffix
+            .as_ref()
+            .map_or_else(|| "Redacted".into(), |suffix| format!("sk-...{suffix}")),
+    ]);
+    let spend = &status.spend;
+    rows.push(vec!["Key spend".into(), key_budget(spend, 16)]);
+    if let Some(amount) = spend.remaining_usd {
+        let scope = spend.limited_by.as_deref().unwrap_or("scope not reported");
+        let value = if amount.is_sign_negative() {
+            format!("Over by ${:.2} · {scope}", -amount)
+        } else {
+            format!("${amount:.2} available · {scope}")
+        };
+        rows.push(vec!["Available".into(), value]);
+    }
+    if let Some(expires_at) = &spend.expires_at {
+        rows.push(vec!["Expires".into(), expires_at.clone()]);
+    }
+    if let Some(source) = budget_source(spend) {
+        rows.push(vec!["Budget source".into(), source]);
+    }
+    println!("{}", human::table(&["Check", "Result"], &rows));
+}
+
+// Do not derive key utilization from available spend: its limiting layer may be
+// the project or tenant budget. Both sides of the ratio must be from the key.
+fn key_budget(spend: &SpendData, width: usize) -> String {
+    match spend.status {
+        SpendAvailability::Available => {}
+        SpendAvailability::Unsupported => return "Unsupported".into(),
+        SpendAvailability::Unavailable => return "Unavailable".into(),
+    }
+    let Some(spent) = spend.key_spent_usd.filter(|spent| spent.is_finite()) else {
+        return "Unavailable".into();
+    };
+    let key = spend
+        .layers
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .find(|layer| layer.scope == "key");
+    let Some((budget, key_spent)) = key.and_then(|key| {
+        key.budget_usd
+            .filter(|cap| {
+                cap.is_finite() && *cap > 0.0 && key.spent_usd.is_finite() && key.spent_usd >= 0.0
+            })
+            .map(|cap| (cap, key.spent_usd))
+    }) else {
+        return format!("${spent:.2} spent");
+    };
+    let percentage = key_spent / budget * 100.0;
+    if !percentage.is_finite() {
+        return format!("${key_spent:.2} / ${budget:.2} · Over budget");
+    }
+    let bar = human::bar(key_spent, budget, width);
+    format!(
+        "{} · ${key_spent:.2} / ${budget:.2} · {percentage:.0}%{}",
+        bar,
+        if key_spent > budget { " (over)" } else { "" }
+    )
+}
+
+fn budget_source(spend: &SpendData) -> Option<String> {
+    match spend.cache.source {
+        SpendSource::Cache => Some(format!(
+            "Cached {}",
+            format_age(spend.cache.age_seconds.unwrap_or_default())
+        )),
+        SpendSource::Live => Some("Live".into()),
+        SpendSource::None => None,
+    }
 }
 
 fn print_human(status: &StatusData) {

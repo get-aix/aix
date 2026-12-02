@@ -3,7 +3,7 @@ use crate::commands::models::lookup_catalog;
 use crate::commands::spend::report::{lookup_budget, CachePolicy};
 use crate::config::{self, Config, Route, RouteLaunch};
 use crate::error::AixError;
-use crate::output;
+use crate::output::{self, human};
 use color_eyre::Result;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -151,6 +151,10 @@ pub(crate) async fn run(options: RouteOptions) -> Result<()> {
     if json {
         return output::print_json("route", report);
     }
+    if human::enabled() {
+        print_visual(&report);
+        return Ok(());
+    }
     println!("Route preview: {name}");
     for row in report.profiles {
         println!("  {} · {}", row.profile, row.outcome.description());
@@ -160,6 +164,37 @@ pub(crate) async fn run(options: RouteOptions) -> Result<()> {
         None => println!("No eligible profile. No tool was launched."),
     }
     Ok(())
+}
+
+fn print_visual(report: &RouteReport<'_>) {
+    println!("Route preview · {}", human::sanitize(report.route));
+    for (index, row) in report.profiles.iter().enumerate() {
+        let branch = if index + 1 == report.profiles.len() {
+            "└─"
+        } else {
+            "├─"
+        };
+        let mark = match row.outcome {
+            Outcome::Selected => "✓",
+            Outcome::FallbackDisabled | Outcome::NotRequested | Outcome::AlreadySelected => "—",
+            _ => "×",
+        };
+        println!(
+            "{branch} {mark} {} · {}",
+            human::sanitize(row.profile),
+            row.outcome.description()
+        );
+    }
+    if let Some(selected) = &report.selected {
+        println!(
+            "Selected → {} / {}",
+            human::sanitize(selected.profile),
+            human::sanitize(&selected.model)
+        );
+    } else {
+        println!("No eligible profile.");
+    }
+    println!("Preview only · no tool launched");
 }
 
 fn unavailable(reason: &'static str) -> AixError {

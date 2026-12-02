@@ -1,7 +1,7 @@
 use crate::cli::CurrentFormat;
 use crate::config;
 use crate::error::AixError;
-use crate::output;
+use crate::output::{self, human};
 use color_eyre::Result;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -71,6 +71,8 @@ pub fn run(
                 .flatten(),
         };
         output::print_json("current", data)?;
+    } else if explain && human::enabled() {
+        print_resolution(selected.as_ref());
     } else if let Some(profile) = selected {
         println!("{}", profile.name);
         if explain {
@@ -88,6 +90,46 @@ pub fn run(
     }
 
     Ok(())
+}
+
+fn print_resolution(profile: Option<&CurrentProfile>) {
+    let source = profile.map(|profile| profile.source);
+    let steps = [
+        CurrentSource::Flag,
+        CurrentSource::Env,
+        CurrentSource::Workspace,
+        CurrentSource::Default,
+    ];
+    let mut selected = false;
+    println!("Profile resolution");
+    for (index, step) in steps.into_iter().enumerate() {
+        let branch = if index + 1 == steps.len() {
+            "└─"
+        } else {
+            "├─"
+        };
+        let label = step.description();
+        if let Some(profile) = profile.filter(|_| source == Some(step)) {
+            selected = true;
+            if let Some(path) = &profile.workspace {
+                println!(
+                    "{branch} ✓ {label} {:?} → {}",
+                    path,
+                    human::sanitize(&profile.name)
+                );
+            } else {
+                println!("{branch} ✓ {label} → {}", human::sanitize(&profile.name));
+            }
+        } else if selected {
+            println!("{branch} — {label} · not needed");
+        } else {
+            println!("{branch} — {label} · no matching selection");
+        }
+    }
+    println!(
+        "Effective profile → {}",
+        profile.map_or_else(|| "none".into(), |profile| human::sanitize(&profile.name))
+    );
 }
 
 /// Resolve an offline, non-interactive profile without evaluating credentials or
@@ -138,7 +180,7 @@ struct CurrentData {
     workspace: Option<PathBuf>,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum CurrentSource {
     Flag,

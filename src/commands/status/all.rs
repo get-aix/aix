@@ -1,9 +1,11 @@
 use super::{
-    compact_line, inspect_profile, print_status_json, resolve_credentials, GatewayData, Probe,
+    budget_source, compact_line, inspect_profile, key_budget, print_status_json,
+    resolve_credentials, GatewayData, Probe,
 };
 use crate::commands::spend::report::SpendData;
 use crate::config;
 use crate::error::AixError;
+use crate::output::human;
 use color_eyre::Result;
 use futures_util::{stream, StreamExt};
 use serde::Serialize;
@@ -107,6 +109,8 @@ pub(super) async fn run(
     let status = AllStatusData { profiles };
     if json_output {
         print_status_json(status, json_lines)?;
+    } else if human::enabled() {
+        print_all_visual(&status);
     } else {
         print_all_human(&status);
     }
@@ -137,4 +141,83 @@ fn print_all_human(status: &AllStatusData) {
             }
         }
     }
+}
+
+fn print_all_visual(status: &AllStatusData) {
+    let mut reachable = 0;
+    let mut unchecked = 0;
+    let mut unsupported = 0;
+    let mut failed = 0;
+    let rows = status
+        .profiles
+        .iter()
+        .map(|row| match &row.outcome {
+            ProfileOutcome::Reachable {
+                label,
+                gateway,
+                spend,
+            }
+            | ProfileOutcome::NotChecked {
+                label,
+                gateway,
+                spend,
+            } => {
+                let (health, latency) = if let Some(latency) = gateway.latency_ms {
+                    reachable += 1;
+                    ("✓ Reachable", format!("{latency} ms"))
+                } else {
+                    unchecked += 1;
+                    ("— Not checked (offline)", "—".into())
+                };
+                let profile = if label == &row.name {
+                    row.name.clone()
+                } else {
+                    format!("{} · {label}", row.name)
+                };
+                let budget = key_budget(spend, 8);
+                let mut value = budget_source(spend)
+                    .map_or(budget.clone(), |source| format!("{budget} · {source}"));
+                if let Some(amount) = spend.remaining_usd {
+                    if amount < 0.0 {
+                        let scope = spend.limited_by.as_deref().unwrap_or("scope not reported");
+                        value.push_str(&format!(" · ${:.2} over ({scope})", -amount));
+                    } else {
+                        let scope = spend.limited_by.as_deref().unwrap_or("scope not reported");
+                        value.push_str(&format!(" · ${amount:.2} available ({scope})"));
+                    }
+                }
+                let health = gateway
+                    .gateway
+                    .as_ref()
+                    .map_or_else(|| health.into(), |kind| format!("{health} · {kind}"));
+                vec![profile, health, latency, value]
+            }
+            ProfileOutcome::Unsupported { .. } => {
+                unsupported += 1;
+                vec![
+                    row.name.clone(),
+                    "— Unsupported (ChatGPT profile)".into(),
+                    "—".into(),
+                    "—".into(),
+                ]
+            }
+            ProfileOutcome::Failed { code } => {
+                failed += 1;
+                vec![
+                    row.name.clone(),
+                    format!("× Failed ({code})"),
+                    "—".into(),
+                    "—".into(),
+                ]
+            }
+        })
+        .collect::<Vec<_>>();
+    println!("Profiles · gateway status");
+    if !rows.is_empty() {
+        println!(
+            "{}",
+            human::table(&["Profile", "Gateway", "Latency", "Spend / budget"], &rows)
+        );
+    }
+    println!("{reachable} reachable · {unchecked} not checked · {unsupported} unsupported · {failed} failed");
 }
