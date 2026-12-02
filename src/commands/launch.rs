@@ -467,7 +467,7 @@ fn resolve_codex_config_selection(
     }
 }
 
-fn expand_codex_config_dir(
+pub(super) fn expand_codex_config_dir(
     config_path: &Path,
     requested_dir: &Path,
 ) -> Result<PathBuf, &'static str> {
@@ -500,7 +500,7 @@ fn expand_codex_config_dir(
     Ok(config_dir.join(expanded))
 }
 
-fn check_codex_config_dir(path: &Path) -> Result<(), &'static str> {
+pub(super) fn check_codex_config_dir(path: &Path) -> Result<(), &'static str> {
     let metadata = std::fs::metadata(path).map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => "does not exist",
         _ => "cannot be accessed",

@@ -217,6 +217,9 @@ pub enum Command {
     Doctor {
         /// Profile name (positional; overrides the global --profile flag)
         profile: Option<String>,
+        /// Also diagnose a tool's launcher and profile-specific configuration
+        #[arg(long, value_name = "NAME")]
+        tool: Option<String>,
     },
     /// List model IDs exposed by the selected OpenAI-compatible gateway
     Models {

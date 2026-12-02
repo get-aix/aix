@@ -186,8 +186,9 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             })
             .await
         }
-        Command::Doctor { profile } => {
-            crate::commands::doctor::run(request_options_for(profile), config_path, json).await
+        Command::Doctor { profile, tool } => {
+            crate::commands::doctor::run(request_options_for(profile), config_path, json, tool)
+                .await
         }
         Command::Models {
             profile,
