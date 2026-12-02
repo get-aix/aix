@@ -18,6 +18,22 @@ pub fn run(config_path: Option<PathBuf>, json: bool) -> Result<()> {
             .map(|(name, label)| ProfileEntry { name, label })
             .collect();
         output::print_json("profiles", entries)?;
+    } else if profiles.len() > 1 && output::human::enabled() {
+        let rows: Vec<_> = profiles
+            .iter()
+            .map(|(name, label)| {
+                vec![
+                    (*name).to_string(),
+                    if *name == label {
+                        "—".to_string()
+                    } else {
+                        label.clone()
+                    },
+                ]
+            })
+            .collect();
+        println!("Profiles");
+        println!("{}", output::human::table(&["Profile", "Label"], &rows));
     } else {
         print_text(&profiles);
     }

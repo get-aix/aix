@@ -58,6 +58,18 @@ Both flags are global and can appear before or after regular subcommands.
 
 `--config <PATH>` selects the config file (see [Config path resolution](configuration.md#config-path-resolution)), and `--json` emits the stable JSON envelope for supported commands (see [JSON output and exit codes](json-output.md)).
 
+## Terminal output
+
+Data-heavy reports such as usage, model details, and quota use tables or charts
+in a capable terminal. Output stays in the normal scrollback; there is no
+fullscreen interface.
+
+- `--plain` keeps the compact text format. Redirected stdout and `TERM=dumb` also
+  use plain output.
+- `NO_COLOR=1` turns off color without hiding the layout or the status labels.
+- `--json` and CSV output keep their existing formats. Shell integration, prompt
+  segments, child-process output and raw or streaming answers are not decorated.
+
 ## Listing profiles
 
 ```bash

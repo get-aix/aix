@@ -46,7 +46,7 @@ pub async fn run(
             timeout,
         )
         .await?;
-        return print_detailed(catalog, cache_data, filter, json);
+        return print_detailed(&profile_name, catalog, cache_data, filter, json);
     }
 
     let client =
@@ -120,6 +120,7 @@ struct DetailedModelsOutput {
 }
 
 fn print_detailed(
+    profile: &str,
     catalog: ModelCatalog,
     cache: SpendCacheData,
     filter: Option<String>,
@@ -149,13 +150,146 @@ fn print_detailed(
         );
     }
 
-    for model in &models {
-        println!("{}", detail_line(model));
+    if output::human::enabled() {
+        print_catalog(profile, &models, &cache);
+    } else {
+        for model in &models {
+            println!("{}", detail_line(model));
+        }
     }
     if !sources.model_info {
         eprintln!("note: this gateway has no /v2/model/info; only model IDs are known");
     }
     Ok(())
+}
+
+fn print_catalog(profile: &str, models: &[CatalogModel], cache: &SpendCacheData) {
+    use output::human;
+    println!("Model catalog · {}", human::sanitize(profile));
+    println!("{} models", models.len());
+    if models.is_empty() {
+        return;
+    }
+
+    let (headers, rows) = catalog_table(models, human::width());
+    println!("{}", human::table(&headers, &rows));
+    let source = match cache.age_seconds {
+        Some(age) if age >= 60 => format!("cached {}m ago", age / 60),
+        Some(age) => format!("cached {age}s ago"),
+        None => "live gateway".to_string(),
+    };
+    println!("Prices in USD / 1M tokens · {source}");
+}
+
+fn catalog_table(models: &[CatalogModel], width: usize) -> (Vec<&'static str>, Vec<Vec<String>>) {
+    let extra = [
+        ("Vision", &["vision"][..]),
+        ("Tools", &["function_calling", "tools"][..]),
+        ("Streaming", &["streaming"][..]),
+    ];
+    let wide = width >= 100;
+    let compact = width < 68;
+    let visible_extras: Vec<_> = extra
+        .into_iter()
+        .filter(|(_, keys)| {
+            wide && models
+                .iter()
+                .any(|model| reported_capability(model, keys).is_some())
+        })
+        .collect();
+    let mut headers = if compact {
+        vec!["Model", "Limits / pricing"]
+    } else {
+        vec![
+            "Model",
+            "Context",
+            "Output",
+            "Input $",
+            "Output $",
+            "Reasoning",
+        ]
+    };
+    headers.extend(visible_extras.iter().map(|(label, _)| *label));
+    let rows = models
+        .iter()
+        .map(|model| {
+            let context = model.context_tokens.map(compact_tokens);
+            let output = model.max_output_tokens.map(compact_tokens);
+            let price = |value: Option<f64>| {
+                value.map(|amount| {
+                    let rendered = if amount != 0.0 && amount.abs() < 0.01 {
+                        format!("{amount:.3e}")
+                    } else {
+                        format!("{amount:.2}")
+                    };
+                    format!("${rendered}")
+                })
+            };
+            let input_price = model
+                .pricing
+                .as_ref()
+                .and_then(|value| price(value.input_per_million));
+            let output_price = model
+                .pricing
+                .as_ref()
+                .and_then(|value| price(value.output_per_million));
+            let reasoning = model
+                .reasoning
+                .as_ref()
+                .map(|reasoning| match reasoning.efforts.as_slice() {
+                    [] => "Yes".to_string(),
+                    [only] => only.clone(),
+                    [first, .., last] => format!("{first}..{last}"),
+                })
+                .or_else(|| capability_text(reported_capability(model, &["reasoning"])));
+            let value_or_dash = |value: Option<String>| value.unwrap_or_else(|| "—".to_string());
+            if compact {
+                let mut details: Vec<String> = [
+                    ("Context", context),
+                    ("Output", output),
+                    ("Input", input_price),
+                    ("Output price", output_price),
+                    ("Reasoning", reasoning),
+                ]
+                .into_iter()
+                .filter_map(|(name, value)| value.map(|value| format!("{name}: {value}")))
+                .collect();
+                if let Some(mode) = &model.mode {
+                    details.push(format!("Mode: {mode}"));
+                }
+                return vec![
+                    model.id.clone(),
+                    value_or_dash((!details.is_empty()).then(|| details.join(" · "))),
+                ];
+            }
+            let mut cells = vec![
+                model.id.clone(),
+                value_or_dash(context),
+                value_or_dash(output),
+                value_or_dash(input_price),
+                value_or_dash(output_price),
+                value_or_dash(reasoning),
+            ];
+            cells.extend(
+                visible_extras.iter().map(|(_, keys)| {
+                    value_or_dash(capability_text(reported_capability(model, keys)))
+                }),
+            );
+            cells
+        })
+        .collect();
+    (headers, rows)
+}
+
+/// Do not turn missing or contradictory gateway flags into inferred support.
+fn reported_capability(model: &CatalogModel, keys: &[&str]) -> Option<bool> {
+    let mut reported = keys.iter().filter_map(|key| model.capabilities.get(*key));
+    let first = *reported.next()?;
+    reported.all(|value| *value == first).then_some(first)
+}
+
+fn capability_text(reported: Option<bool>) -> Option<String> {
+    reported.map(|reported| if reported { "Yes" } else { "No" }.to_string())
 }
 
 /// `id  mode · 1M ctx · 128K out · reasoning low..max · $4.00/$20.00 per 1M`

@@ -1,6 +1,6 @@
 use crate::cli::RunsAction;
 use crate::output;
-use crate::run_history::{RunPolicyRecord, RunRecord, RunStore, RunUsageRecord};
+use crate::run_history::{RunPolicyRecord, RunRecord, RunStatus, RunStore, RunUsageRecord};
 use color_eyre::Result;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -20,6 +20,8 @@ pub fn run(action: Option<RunsAction>, limit: usize, json: bool) -> Result<()> {
             let records = store.list(limit)?;
             if json {
                 output::print_json("runs", records)?;
+            } else if output::human::enabled() {
+                print_visual_list(&records);
             } else {
                 print_list(&records);
             }
@@ -84,6 +86,187 @@ fn print_list(records: &[RunRecord]) {
         } else {
             println!("{row}");
         }
+    }
+}
+
+fn print_visual_list(records: &[RunRecord]) {
+    use output::human;
+    if records.is_empty() {
+        print_list(records);
+        return;
+    }
+    let now = RunRecord::now_unix_ms();
+    let rows: Vec<_> = records
+        .iter()
+        .map(|record| VisualRun::new(record, now))
+        .collect();
+    println!("Recent runs");
+    let table = (human::width() >= 108)
+        .then(|| visual_list_table(&rows))
+        .filter(|table| rows.iter().all(|row| table.contains(&row.id)));
+    if let Some(table) = table {
+        println!("{table}");
+    } else {
+        // Keep every exact ID copyable for `aix runs show`, even when
+        // long labels would cause the table library to wrap an ID.
+        print_compact_visual_list(&rows);
+    }
+    let counts = [
+        RunStatus::Running,
+        RunStatus::Succeeded,
+        RunStatus::Failed,
+        RunStatus::Interrupted,
+        RunStatus::TimedOut,
+    ]
+    .into_iter()
+    .filter_map(|status| {
+        let count = records
+            .iter()
+            .filter(|record| record.status == status)
+            .count();
+        (count > 0).then(|| format!("{count} {}", status_name(status)))
+    })
+    .collect::<Vec<_>>();
+    println!("{} shown · {}", records.len(), counts.join(" · "));
+}
+
+struct VisualRun<'a> {
+    id: String,
+    started: String,
+    profile: &'a str,
+    tool: String,
+    status: &'static str,
+    duration: String,
+    metadata: Option<String>,
+    usage: Option<&'a RunUsageRecord>,
+}
+
+impl<'a> VisualRun<'a> {
+    fn new(record: &'a RunRecord, now: u64) -> Self {
+        let tool = match record.logical_tool_name.as_deref() {
+            Some(name) if name != record.executable_name => {
+                format!("{name} ({})", record.executable_name)
+            }
+            _ => record.executable_name.clone(),
+        };
+        let duration = record
+            .duration_ms
+            .or_else(|| {
+                if record.status == RunStatus::Running {
+                    now.checked_sub(record.started_at_unix_ms)
+                } else {
+                    None
+                }
+            })
+            .map_or_else(|| "—".to_string(), visual_duration);
+        let status = match record.status {
+            RunStatus::Running => "● Running",
+            RunStatus::Succeeded => "✓ Succeeded",
+            RunStatus::Failed => "× Failed",
+            RunStatus::Interrupted => "! Interrupted",
+            RunStatus::TimedOut => "! Timed out",
+        };
+        let metadata = match (&record.workflow, &record.task_id) {
+            (Some(workflow), Some(task_id)) => Some(format!("{workflow} / {task_id}")),
+            (Some(workflow), None) => Some(workflow.clone()),
+            (None, Some(task_id)) => Some(task_id.clone()),
+            (None, None) => None,
+        };
+        Self {
+            id: record.run_id.to_string(),
+            started: format_timestamp(record.started_at_unix_ms),
+            profile: &record.profile,
+            tool,
+            status,
+            duration,
+            metadata,
+            usage: record.usage.as_ref(),
+        }
+    }
+
+    fn visual_usage(&self) -> [String; 2] {
+        let requests = self
+            .usage
+            .map_or_else(|| "—".to_string(), |usage| usage.request_count.to_string());
+        let tokens = self
+            .usage
+            .and_then(|usage| usage.total_tokens)
+            .map_or_else(|| "—".to_string(), compact_count);
+        [requests, tokens]
+    }
+}
+
+fn print_compact_visual_list(rows: &[VisualRun<'_>]) {
+    use output::human;
+    for row in rows {
+        println!("{}", row.id);
+        println!("  {} · {}", row.status, row.duration);
+        println!(
+            "  {} · {} · {}",
+            human::sanitize(row.profile),
+            human::sanitize(&row.tool),
+            row.started
+        );
+        if let Some(metadata) = &row.metadata {
+            println!("  Workflow / task: {}", human::sanitize(metadata));
+        }
+        if row.usage.is_some() {
+            let [requests, tokens] = row.visual_usage();
+            println!("  {requests} requests · {tokens} tokens");
+        }
+    }
+}
+
+fn visual_list_table(rows: &[VisualRun<'_>]) -> String {
+    let show_usage = rows.iter().any(|row| row.usage.is_some());
+    let show_workflow = rows.iter().any(|row| row.metadata.is_some());
+    let mut headers = vec![
+        "Run ID",
+        "Started (UTC)",
+        "Profile",
+        "Tool",
+        "Status",
+        "Duration",
+    ];
+    if show_workflow {
+        headers.push("Workflow / task");
+    }
+    if show_usage {
+        headers.extend(["Reqs", "Tokens"]);
+    }
+
+    let cells: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let mut cells = vec![
+                row.id.clone(),
+                row.started.clone(),
+                row.profile.to_string(),
+                row.tool.clone(),
+                row.status.to_string(),
+                row.duration.clone(),
+            ];
+            if show_workflow {
+                cells.push(row.metadata.clone().unwrap_or_else(|| "—".to_string()));
+            }
+            if show_usage {
+                cells.extend(row.visual_usage());
+            }
+            cells
+        })
+        .collect();
+    output::human::table(&headers, &cells)
+}
+
+fn visual_duration(ms: u64) -> String {
+    if ms < 1000 {
+        return format!("{ms}ms");
+    }
+    let s = ms / 1_000;
+    match s {
+        0..=59 => format!("{}.{}s", s, ms / 100 % 10),
+        60..=3_599 => format!("{}m {}s", s / 60, s % 60),
+        _ => format!("{}h {}m", s / 3600, s / 60 % 60),
     }
 }
 
