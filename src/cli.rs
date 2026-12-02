@@ -126,8 +126,11 @@ pub enum Command {
     /// Show the effective profile without opening the interactive picker
     Current {
         /// Output format; `short` is the same one-line output as the default
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, conflicts_with = "explain")]
         format: Option<CurrentFormat>,
+        /// Show why the effective profile was selected
+        #[arg(long)]
+        explain: bool,
     },
     /// List available profiles
     Profiles,

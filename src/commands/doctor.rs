@@ -145,7 +145,7 @@ async fn diagnose(
                 report.fail(
                     "profile_selection",
                     "no profile can be resolved without an interactive picker",
-                    "pass PROFILE or --profile, set AIX_PROFILE, or configure default_profile",
+                    "pass PROFILE or --profile, set AIX_PROFILE, or configure a workspace or default_profile",
                     None,
                     DoctorFailureCategory::Config,
                 );
@@ -378,7 +378,11 @@ async fn diagnose(
 }
 
 fn resolve_profile_without_picker(profile: Option<String>, config: &Config) -> Option<String> {
-    profile.or_else(|| config.default_profile.clone())
+    profile
+        .or_else(|| {
+            crate::config::workspace_profile(config).map(|workspace| workspace.profile.clone())
+        })
+        .or_else(|| config.default_profile.clone())
 }
 
 fn elapsed_ms(duration: Duration) -> u64 {

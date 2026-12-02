@@ -17,6 +17,10 @@ fn cmd() -> Command {
 const TOML: &str = r#"
 default_profile = "work"
 
+[[workspaces]]
+path = "__WORKSPACE__"
+profile = "local"
+
 [endpoint]
 base_url = "https://compat.example.com"
 provider = "litellm"
@@ -36,6 +40,9 @@ api_key = "sk-compat-local"
 
 const YAML: &str = r#"
 default_profile: work
+workspaces:
+  - path: "__WORKSPACE__"
+    profile: local
 endpoint:
   base_url: "https://compat.example.com"
   provider: litellm
@@ -54,6 +61,7 @@ profiles:
 
 const JSON: &str = r#"{
   "default_profile": "work",
+  "workspaces": [{ "path": "__WORKSPACE__", "profile": "local" }],
   "endpoint": {
     "base_url": "https://compat.example.com",
     "provider": "litellm",
@@ -71,6 +79,7 @@ const JSON: &str = r#"{
 
 const JSON5: &str = r#"{
   default_profile: "work",
+  workspaces: [{ path: "__WORKSPACE__", profile: "local" }],
   endpoint: {
     base_url: "https://compat.example.com",
     provider: "litellm",
@@ -94,7 +103,8 @@ const JSON5: &str = r#"{
 fn env_json_for(config: &str, ext: &str) -> serde_json::Value {
     let name = format!("aix.{ext}");
     let file = assert_fs::NamedTempFile::new(&name).unwrap();
-    file.write_str(config).unwrap();
+    file.write_str(&config.replace("__WORKSPACE__", "~/example-workspace"))
+        .unwrap();
 
     let out = cmd()
         .env("AIX_CONFIG", file.path())
@@ -166,6 +176,30 @@ fn all_formats_produce_correct_base_url() {
             out["ANTHROPIC_BASE_URL"], "https://compat.example.com",
             "wrong base_url for {ext}: {out}"
         );
+    }
+}
+
+#[test]
+fn all_formats_select_a_workspace_profile() {
+    let workspace = assert_fs::TempDir::new().unwrap();
+    let path = serde_json::to_string(workspace.path()).unwrap();
+    for (config, ext) in [
+        (TOML, "toml"),
+        (YAML, "yaml"),
+        (JSON, "json"),
+        (JSON5, "json5"),
+    ] {
+        let file = assert_fs::NamedTempFile::new(format!("aix.{ext}")).unwrap();
+        file.write_str(&config.replace(r#""__WORKSPACE__""#, &path))
+            .unwrap();
+        cmd()
+            .env("AIX_CONFIG", file.path())
+            .env_remove("AIX_PROFILE")
+            .current_dir(workspace.path())
+            .arg("current")
+            .assert()
+            .success()
+            .stdout("local\n");
     }
 }
 

@@ -9,7 +9,7 @@ positional argument; see [Global options](#global-options) for how a profile is 
 | `aix <tool> [PROFILE] [-- ARGS]` | Launch an AI tool (`claude`, `codex`, `opencode`, `pi`, ...) with profile credentials | [Running AI tools](tools.md) |
 | `aix init <shell>` | Print the shell wrapper that makes `aix use` work | [Shell integration](shell-integration.md#profile-switching) |
 | `aix use PROFILE` / `aix use --clear` | Select or clear the active shell profile | [Shell integration](shell-integration.md#profile-switching) |
-| `aix current` | Show the effective profile without opening the picker | [Shell integration](shell-integration.md#profile-switching) |
+| `aix current [--explain]` | Show the effective profile without opening the picker | [Shell integration](shell-integration.md#profile-switching) |
 | `aix profiles` | List configured profiles | [Listing profiles](#listing-profiles) |
 | `aix env [PROFILE]` | Print credential variables for the current shell | [Shell integration](shell-integration.md#explicit-credential-export-with-aix-env) |
 | `aix exec [PROFILE] -- CMD` | Run a command with profile credentials | [Shell integration](shell-integration.md#aix-exec--one-shot-command) |
@@ -35,9 +35,9 @@ positional argument; see [Global options](#global-options) for how a profile is 
 
 ## Global options
 
-`--profile` selects a profile and can be used before or after a command. Profile resolution is positional profile, then `--profile`/`AIX_PROFILE`, then `default_profile`; without `--non-interactive`, a TTY-only picker remains the final fallback.
+`--profile` selects a profile and can be used before or after a command. Profile resolution is positional profile, then `--profile`/`AIX_PROFILE`, then the [workspace match](configuration.md#workspace-profiles), then `default_profile`; without `--non-interactive`, a TTY-only picker remains the final fallback.
 
-`--non-interactive` disables the profile picker. If a command needs a profile and none resolves from its positional profile, `--profile`/`AIX_PROFILE`, or `default_profile`, it fails immediately with a selection error instead of prompting or waiting for stdin. This is useful for scripts and CI. Without this flag, existing TTY detection still controls whether the picker is available.
+`--non-interactive` disables the profile picker. If a command needs a profile and none resolves from its positional profile, `--profile`/`AIX_PROFILE`, a workspace match, or `default_profile`, it fails immediately with a selection error instead of prompting or waiting for stdin. This is useful for scripts and CI. Without this flag, existing TTY detection still controls whether the picker is available.
 
 `--timeout DURATION` sets the maximum duration for each HTTP request made by `aix`. It accepts milliseconds, seconds, or minutes (for example, `750ms`, `5s`, or `2m`) and defaults to `30s`. It does not limit subprocesses started by `aix exec`, `aix run`, or a named tool.
 

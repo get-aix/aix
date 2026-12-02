@@ -282,6 +282,9 @@ fn resolve_profile_with_picker(
     if let Some(profile) = positional {
         return Ok(profile);
     }
+    if let Some(workspace) = config::workspace_profile(cfg) {
+        return Ok(workspace.profile.clone());
+    }
     if let Some(profile) = cfg.default_profile.clone() {
         return Ok(profile);
     }

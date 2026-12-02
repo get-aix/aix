@@ -171,7 +171,7 @@ without hiding a successful connectivity/authentication result.
 
 ## Diagnostics
 
-`aix doctor [PROFILE]` runs read-only checks for config discovery and validation, profile and secret resolution, gateway authentication and model discovery, native budget information, and cache-directory writability. It never opens the profile picker. If no profile is available from the positional argument, `--profile`/`AIX_PROFILE`, or `default_profile`, the profile check fails instead of prompting.
+`aix doctor [PROFILE]` runs read-only checks for config discovery and validation, profile and secret resolution, gateway authentication and model discovery, native budget information, and cache-directory writability. It never opens the profile picker. If no profile is available from the positional argument, `--profile`/`AIX_PROFILE`, a workspace match, or `default_profile`, the profile check fails instead of prompting.
 
 ```bash
 # Human-readable checks

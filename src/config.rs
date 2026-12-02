@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub default_profile: Option<String>,
+    #[serde(default)]
+    pub workspaces: Vec<WorkspaceProfile>,
     /// Env files to load after the main config is parsed. Real process
     /// environment always wins — values from these files are only applied
     /// when the variable is not already set.
@@ -30,6 +32,49 @@ pub struct Config {
     pub tools: HashMap<String, Tool>,
     #[serde(default)]
     pub run_policies: HashMap<String, RunPolicy>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceProfile {
+    pub path: PathBuf,
+    pub profile: String,
+}
+
+impl WorkspaceProfile {
+    fn absolute_path(&self) -> Option<PathBuf> {
+        if self.path.is_absolute() {
+            return Some(self.path.clone());
+        }
+        let relative = self.path.strip_prefix("~").ok()?;
+        Some(BaseDirs::new()?.home_dir().join(relative))
+    }
+}
+
+/// Choose the closest configured ancestor, comparing whole path components.
+/// Canonicalize both paths so entering a symlink cannot accidentally select the
+/// profile of the directory containing the link.
+pub(crate) fn workspace_profile(cfg: &Config) -> Option<&WorkspaceProfile> {
+    if cfg.workspaces.is_empty() {
+        return None;
+    }
+    let cwd = std::env::current_dir().ok()?.canonicalize().ok()?;
+    let mut best = None;
+    let mut best_depth = 0;
+    for workspace in &cfg.workspaces {
+        let Some(path) = workspace
+            .absolute_path()
+            .and_then(|path| path.canonicalize().ok())
+        else {
+            continue;
+        };
+        let depth = path.components().count();
+        if cwd.starts_with(&path) && (best.is_none() || depth > best_depth) {
+            best = Some(workspace);
+            best_depth = depth;
+        }
+    }
+    best
 }
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -458,6 +503,25 @@ pub fn resolve_model(
         .ok_or(AixError::NoModelConfigured)
 }
 
+pub(crate) fn validate_workspace_profiles(config: &Config) -> Result<(), AixError> {
+    let mut paths = std::collections::HashSet::new();
+    for workspace in &config.workspaces {
+        let path = workspace
+            .absolute_path()
+            .ok_or_else(|| AixError::InvalidWorkspacePath(workspace.path.clone()))?;
+        if !paths.insert(path) {
+            return Err(AixError::DuplicateWorkspacePath(workspace.path.clone()));
+        }
+        if !config.profiles.contains_key(&workspace.profile) {
+            return Err(AixError::UnknownWorkspaceProfile {
+                path: workspace.path.clone(),
+                profile: workspace.profile.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
 pub fn validate(config: &Config) -> Result<(), AixError> {
     if config.profiles.is_empty() {
         return Err(AixError::NoProfilesConfigured);
@@ -469,6 +533,7 @@ pub fn validate(config: &Config) -> Result<(), AixError> {
         }
     }
 
+    validate_workspace_profiles(config)?;
     validate_models(&config.models, "models")?;
 
     for name in sorted_prompt_names(config) {
@@ -1782,6 +1847,7 @@ api_key = "sk-test"
 
         let cfg = Config {
             default_profile: None,
+            workspaces: Vec::new(),
             env_files: vec![tmp.path().to_path_buf()],
             endpoint: toml::from_str::<Config>(TOML).unwrap().endpoint,
             profiles: Default::default(),
@@ -1809,6 +1875,7 @@ api_key = "sk-test"
 
         let cfg = Config {
             default_profile: None,
+            workspaces: Vec::new(),
             env_files: vec![tmp.path().to_path_buf()],
             endpoint: toml::from_str::<Config>(TOML).unwrap().endpoint,
             profiles: Default::default(),
@@ -1845,6 +1912,7 @@ api_key = "sk-test"
     fn load_env_files_missing_file_errors() {
         let cfg = Config {
             default_profile: None,
+            workspaces: Vec::new(),
             env_files: vec![PathBuf::from("/nonexistent/aix-secrets-xyz.env")],
             endpoint: toml::from_str::<Config>(TOML).unwrap().endpoint,
             profiles: Default::default(),
