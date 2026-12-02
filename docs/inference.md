@@ -67,6 +67,39 @@ aix ask --interactive "Help me understand these build errors"
 `--interactive` supports `--system`, `--model`, and `--stats`, but cannot be
 combined with `--file`, `--stream`, `--raw`, or `--json`.
 
+### Named local conversations (opt-in)
+
+```sh
+aix ask --session notes "Help me outline my notes"
+aix ask --continue notes "Make the outline shorter"
+aix ask --clear-session notes
+```
+
+On Unix, these explicit flags start, continue, or remove a named local
+conversation. Use names with 1–64 lowercase letters, digits, hyphens, or
+underscores, starting with a letter or digit. Creating a name that already
+exists fails instead of implicitly resuming or replacing it. Named calls
+send only the explicit positional instruction and, for continuation, saved
+messages; stdin and file context are not read. Named calls cannot use
+`--interactive` or `--stream`. Use the separate RAM-only `--interactive`
+mode when you do not want local data retention.
+
+Saved conversations are **plaintext** in private owner-only files at
+`<local data>/aix/ask-sessions` (for example
+`~/.local/share/aix/ask-sessions` on Linux with default XDG paths).
+They are not saved as part of ordinary `aix ask`. Continuing sends the
+saved conversation to the same resolved profile, endpoint, credential,
+and model. A change to any of them is refused before sending saved
+content, and named calls do not follow HTTP redirects. The gateway may
+retain what it receives according to its own policy.
+
+A session expires 24 hours after its last saved turn and is removed when
+you try to continue it. Unused expired files are not proactively deleted;
+clear them explicitly when no longer needed. The store permits 32 named
+sessions, 32 turns per conversation, up to 1 MiB of message text, and up to
+2 MiB of serialized data per session. Clearing removes the local file,
+not provider logs or backup copies.
+
 ## Reusable prompt presets
 
 Define named instructions under `[prompts.<name>]` to reuse them with `aix prompt`:

@@ -383,6 +383,15 @@ pub enum Command {
         /// Start a temporary line-by-line conversation; nothing is saved
         #[arg(long, conflicts_with_all = ["json", "raw", "stream", "files"])]
         interactive: bool,
+        /// Start a new named conversation using opt-in local storage (Unix only)
+        #[arg(long, value_name = "NAME", requires = "prompt", conflicts_with_all = ["interactive", "stream", "files", "continue_session", "clear_session"])]
+        session: Option<String>,
+        /// Continue a saved named conversation with an explicit instruction
+        #[arg(long = "continue", value_name = "NAME", requires = "prompt", conflicts_with_all = ["interactive", "stream", "files", "system", "session", "clear_session"])]
+        continue_session: Option<String>,
+        /// Delete a named conversation from local storage
+        #[arg(long, value_name = "NAME", conflicts_with_all = ["interactive", "stream", "files", "model", "system", "raw", "stats", "prompt", "session", "continue_session"])]
+        clear_session: Option<String>,
         /// Write model, token usage, and request duration to stderr
         #[arg(long)]
         stats: bool,

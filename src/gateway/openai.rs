@@ -21,6 +21,16 @@ impl OpenAiClient {
         }
     }
 
+    pub(crate) fn with_timeout_without_redirects(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        timeout: Duration,
+    ) -> Self {
+        Self {
+            transport: GatewayTransport::with_timeout_without_redirects(base_url, api_key, timeout),
+        }
+    }
+
     pub(crate) async fn models(&self) -> Result<Value, AixError> {
         self.transport
             .get_json(MODELS_PATH, &[])

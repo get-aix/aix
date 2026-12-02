@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 
+pub(crate) mod named_session;
 pub(crate) mod session;
 pub(crate) mod stream;
 
@@ -96,6 +97,18 @@ fn prepare_call(
     options: GatewayRequestOptions,
     requested_model: Option<&str>,
 ) -> Result<(OpenAiClient, String)> {
+    let (client, model, _) = resolve_call(cfg, options, requested_model, false)?;
+    Ok((client, model))
+}
+
+type Call = (OpenAiClient, String, Option<String>);
+
+fn resolve_call(
+    cfg: &config::Config,
+    options: GatewayRequestOptions,
+    requested_model: Option<&str>,
+    bound_session: bool,
+) -> Result<Call> {
     config::load_env_files(cfg)?;
     let GatewayRequestOptions { selection, timeout } = options;
     let profile_name = resolve_profile(selection, cfg)?;
@@ -110,9 +123,39 @@ fn prepare_call(
     let base_url = config::resolve_base_url(profile, &cfg.endpoint)?;
     let api_key = profile.resolve_api_key()?;
 
-    let client =
-        OpenAiClient::with_timeout(base_url.expose_secret(), api_key.expose_secret(), timeout);
-    Ok((client, resolved_model))
+    let base_url = base_url.expose_secret();
+    let api_key = api_key.expose_secret();
+    let (client, binding) = if bound_session {
+        (
+            OpenAiClient::with_timeout_without_redirects(base_url, api_key, timeout),
+            Some(session_binding(
+                &profile_name,
+                base_url,
+                api_key,
+                &resolved_model,
+            )),
+        )
+    } else {
+        (OpenAiClient::with_timeout(base_url, api_key, timeout), None)
+    };
+    Ok((client, resolved_model, binding))
+}
+
+fn session_binding(profile: &str, endpoint: &str, key: &str, model: &str) -> String {
+    use sha2::{Digest, Sha256};
+
+    let mut digest = Sha256::new();
+    for field in [
+        "aix-named-ask-v1",
+        profile,
+        endpoint.trim_end_matches('/'),
+        key,
+        model,
+    ] {
+        digest.update((field.len() as u64).to_be_bytes());
+        digest.update(field.as_bytes());
+    }
+    format!("{:x}", digest.finalize())
 }
 
 impl InferenceOutput {

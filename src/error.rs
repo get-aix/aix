@@ -403,6 +403,9 @@ pub enum AixError {
     #[error("interactive ask input is not valid UTF-8")]
     AskSessionEncoding,
 
+    #[error("named ask session: {0}")]
+    AskNamedSession(&'static str),
+
     #[error("HTTP request failed: {0}")]
     HttpError(#[from] reqwest::Error),
 
@@ -529,6 +532,7 @@ impl AixError {
             | Self::ShellExtraArgs
             | Self::AskSessionLimit
             | Self::AskSessionEncoding
+            | Self::AskNamedSession(_)
             | Self::JsonUnsupportedCommand
             | Self::StatusAllProfileConflict
             | Self::SpendExportJsonConflict
@@ -635,6 +639,7 @@ impl AixError {
             Self::HttpError(_) => "gateway_unreachable",
             Self::AskSessionLimit => "ask_session_limit",
             Self::AskSessionEncoding => "ask_session_encoding",
+            Self::AskNamedSession(_) => "ask_named_session",
             Self::PromptNotFound { .. } => "prompt_not_found",
             Self::RunPolicyNotFound { .. } => "policy_not_found",
             Self::RunNotFound { .. } => "run_not_found",
