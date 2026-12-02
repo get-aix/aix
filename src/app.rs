@@ -158,6 +158,7 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             watch,
             interval,
             count,
+            publish_segment,
             no_cache,
             max_age,
         } => {
@@ -185,7 +186,8 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             } else {
                 Mode::Current {
                     record,
-                    policy: CachePolicy::from_flags(no_cache, max_age),
+                    publish_segment,
+                    policy: CachePolicy::from_flags(no_cache || publish_segment, max_age),
                 }
             };
             crate::commands::spend::run(request_options_for(profile), config_path, json, mode).await
