@@ -285,6 +285,24 @@ pub enum Command {
         #[arg(long)]
         refresh: bool,
     },
+    /// Plan or explicitly execute bounded synthetic model benchmarks
+    Bench {
+        /// One to three model IDs or aliases (comma separated)
+        #[arg(long, required = true, value_delimiter = ',')]
+        models: Vec<String>,
+        /// Synthetic benchmark suite
+        #[arg(long, value_enum)]
+        suite: BenchSuite,
+        /// Requests per model (1–5)
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=5))]
+        samples: u8,
+        /// Send requests only after comparing their estimated cost against the cap
+        #[arg(long, requires = "max_estimated_usd")]
+        execute: bool,
+        /// Maximum permitted estimate in USD (not a gateway billing limit)
+        #[arg(long, requires = "execute", value_parser = parse_recommendation_cost)]
+        max_estimated_usd: Option<f64>,
+    },
     /// Show locally observed usage; no upstream history is requested
     Usage {
         /// Profile name (positional; overrides the global --profile flag)
@@ -514,6 +532,13 @@ fn parse_recommendation_cost(value: &str) -> Result<f64, String> {
         .ok_or_else(|| "expected a finite nonnegative USD amount".to_string())
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BenchSuite {
+    Latency,
+    StructuredOutput,
+}
+
 impl Command {
     pub fn supports_json(&self) -> bool {
         matches!(
@@ -529,6 +554,7 @@ impl Command {
                 | Self::Gate { .. }
                 | Self::Models { .. }
                 | Self::Recommend { .. }
+                | Self::Bench { .. }
                 | Self::Usage { .. }
                 | Self::Ask { .. }
                 | Self::Prompt { .. }
@@ -568,6 +594,7 @@ impl Command {
             Self::Doctor { .. } => "doctor",
             Self::Models { .. } => "models",
             Self::Recommend { .. } => "recommend",
+            Self::Bench { .. } => "bench",
             Self::Usage { .. } => "usage",
             Self::Ask { .. } => "ask",
             Self::Prompt { .. } => "prompt",

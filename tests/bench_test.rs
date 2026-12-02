@@ -1,0 +1,212 @@
+use assert_cmd::Command;
+use assert_fs::{prelude::*, TempDir};
+use serde_json::{json, Value};
+use wiremock::matchers::{body_json, header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const SECRET: &str = "bench-fixture-private-key";
+
+fn config(dir: &TempDir, endpoint: &str) -> std::path::PathBuf {
+    let path = dir.child("aix.toml");
+    path.write_str(&format!(
+        r#"
+default_profile = "test"
+[endpoint]
+base_url = "{endpoint}"
+[profiles.test]
+api_key = "{SECRET}"
+[profiles.test.models.aliases]
+fast = "synthetic-model"
+"#
+    ))
+    .unwrap();
+    path.path().to_owned()
+}
+
+fn run(path: &std::path::Path, args: &[&str]) -> Command {
+    let mut command = Command::cargo_bin("aix").unwrap();
+    command
+        .env_remove("AIX_PROFILE")
+        .arg("--config")
+        .arg(path)
+        .args(["bench", "--suite", "structured-output", "--json"])
+        .args(args);
+    command
+}
+
+fn report(cmd: &mut Command) -> Value {
+    let output = cmd.assert().success().get_output().stdout.clone();
+    let text = String::from_utf8_lossy(&output);
+    assert!(!text.contains(SECRET));
+    assert!(!text.contains("untrusted response text"));
+    serde_json::from_slice::<Value>(&output).unwrap()["data"].clone()
+}
+
+async fn catalog(server: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data":[{"id":"synthetic-model"}]
+        })))
+        .mount(server)
+        .await;
+    Mock::given(method("GET")).and(path("/v2/model/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data":[{"model_name":"synthetic-model","litellm_params":{"model":"synthetic-model"},"model_info":{
+                "mode":"chat","input_cost_per_token":0.000001,"output_cost_per_token":0.000002
+            }}],"current_page":1,"total_pages":1
+        }))).mount(server).await;
+    Mock::given(method("GET"))
+        .and(path("/model_group/info"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn plan_contacts_nothing_and_caps_request_count() {
+    let server = MockServer::start().await;
+    let dir = TempDir::new().unwrap();
+    let path = config(&dir, &server.uri());
+    let data = report(&mut run(
+        &path,
+        &["--models", "fast,second,third", "--samples", "5"],
+    ));
+    assert_eq!(data["requests_planned"], 15);
+    assert_eq!(data["models"][0], "synthetic-model");
+    assert_eq!(data["executed"], false);
+    assert_eq!(data["estimated_total_usd"], Value::Null);
+    run(&path, &["--models", "first,second,third,fourth"])
+        .assert()
+        .failure();
+    run(&path, &["--models", "fast,synthetic-model"])
+        .assert()
+        .failure();
+    run(&path, &["--models", "fast", "--execute"])
+        .assert()
+        .failure();
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn cost_ceiling_is_checked_before_inference() {
+    let server = MockServer::start().await;
+    catalog(&server).await;
+    let dir = TempDir::new().unwrap();
+    let path = config(&dir, &server.uri());
+    let output = run(
+        &path,
+        &[
+            "--models",
+            "fast",
+            "--execute",
+            "--max-estimated-usd",
+            "0",
+            "--error-format",
+            "json",
+        ],
+    )
+    .assert()
+    .failure()
+    .get_output()
+    .stderr
+    .clone();
+    let error = serde_json::from_slice::<Value>(&output).unwrap();
+    assert_eq!(error["error"]["code"], "bench_estimate_exceeded");
+    assert!(server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .all(|request| request.method == "GET"));
+}
+
+#[tokio::test]
+async fn authorized_synthetic_samples_report_capped_traffic_and_no_raw_output() {
+    let server = MockServer::start().await;
+    catalog(&server).await;
+    Mock::given(method("POST")).and(path("/v1/chat/completions"))
+        .and(header("Authorization", format!("Bearer {SECRET}")))
+        .and(body_json(json!({
+            "model":"synthetic-model","max_completion_tokens":64,
+            "messages":[{"role":"user","content":"Reply with only the JSON object {\"ok\":true}. No markdown."}]
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "choices":[{"message":{"content":"{\"ok\":true}"}}],
+            "usage":{"prompt_tokens":12,"completion_tokens":6},
+            "other":"untrusted response text"
+        }))).expect(2).mount(&server).await;
+    let dir = TempDir::new().unwrap();
+    let path = config(&dir, &server.uri());
+    let data = report(&mut run(
+        &path,
+        &[
+            "--models",
+            "fast",
+            "--samples",
+            "2",
+            "--execute",
+            "--max-estimated-usd",
+            "0.01",
+        ],
+    ));
+    assert_eq!(data["executed"], true);
+    assert_eq!(data["samples"].as_array().unwrap().len(), 2);
+    assert_eq!(data["samples"][0]["outcome"], "pass");
+    assert_eq!(data["samples"][0]["reported_input_tokens"], 12);
+    assert!((data["estimated_total_usd"].as_f64().unwrap() - 0.000768).abs() < 1e-10);
+    assert!(
+        (data["samples"][0]["estimated_cost_from_reported_tokens_usd"]
+            .as_f64()
+            .unwrap()
+            - 0.000024)
+            .abs()
+            < 1e-10
+    );
+}
+
+#[tokio::test]
+async fn missing_prices_fail_closed() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data":[{"id":"synthetic-model"}]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v2/model/info"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let dir = TempDir::new().unwrap();
+    let path = config(&dir, &server.uri());
+    let output = run(
+        &path,
+        &[
+            "--models",
+            "fast",
+            "--execute",
+            "--max-estimated-usd",
+            "1",
+            "--error-format",
+            "json",
+        ],
+    )
+    .assert()
+    .failure()
+    .get_output()
+    .stderr
+    .clone();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output).unwrap()["error"]["code"],
+        "bench_pricing_unavailable"
+    );
+    assert!(server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .all(|request| request.method == "GET"));
+}

@@ -420,3 +420,27 @@ remaining quota. The defaults are 1,000 input and 500 output tokens; for
 embedding models, pass `--output-tokens 0` to estimate input-only pricing.
 An empty result means no catalog model met the supplied criteria. JSON
 returns up to ten ranked rows and the total matching count.
+
+## Synthetic model benchmarks
+
+```bash
+aix --profile work bench --models fast,smart --suite latency --samples 3
+aix --profile work bench --models fast,smart --suite structured-output \
+  --samples 2 --execute --max-estimated-usd 0.02 --json
+```
+
+The default is an offline plan. It does not resolve credentials or contact a
+gateway. Select one to three model IDs or aliases and one to five samples per
+model (at most 15 sequential requests). Execution requires both `--execute`
+and an explicit estimate ceiling. It reads advertised prices and refuses
+inference if pricing is missing or the estimate exceeds the ceiling.
+
+Measurements are end-to-end response latency, not time to first token,
+throughput or model quality. Both suites use a fixed synthetic prompt and
+check only the expected short response. The benchmark does not read files or
+stdin, execute model output, or store response content. Each request
+asks for at most 64 completion tokens. The preflight estimate uses 256 input
+tokens and that requested output cap, not tokenization or a provider-enforced
+limit. It excludes gateway fees, discounts and other charges and is **not** a
+billing cap. The report estimates sample costs only when the gateway supplied
+both token counters; these estimates are not billed costs.
