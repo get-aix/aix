@@ -261,6 +261,15 @@ pub enum Command {
         #[arg(long, value_name = "DURATION", value_parser = parse_max_age)]
         max_age: Option<u64>,
     },
+    /// Show reported key rate limits and subscription quota availability
+    Quota {
+        /// Profile name (positional; overrides the global --profile flag)
+        #[arg(id = "quota_profile", value_name = "PROFILE")]
+        profile: Option<String>,
+        /// Query all configured profiles
+        #[arg(long, conflicts_with = "quota_profile")]
+        all: bool,
+    },
     /// Show profile, gateway connectivity, and budget status
     Status {
         /// Profile name (positional; overrides the global --profile flag)
@@ -676,6 +685,7 @@ impl Command {
                 | Self::Policies
                 | Self::Policy { .. }
                 | Self::Spend { .. }
+                | Self::Quota { .. }
                 | Self::Status { .. }
                 | Self::Doctor { .. }
                 | Self::Gate { .. }
@@ -721,6 +731,7 @@ impl Command {
                 action: AuthAction::Logout { .. },
             } => "auth logout",
             Self::Spend { .. } => "spend",
+            Self::Quota { .. } => "quota",
             Self::Status { .. } => "status",
             Self::Gate { .. } => "gate",
             Self::Doctor { .. } => "doctor",
