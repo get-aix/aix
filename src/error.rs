@@ -50,6 +50,9 @@ pub enum AixError {
         profile: String,
     },
 
+    #[error("cannot publish a prompt budget for this profile: it needs enabled caching, stable configured key and endpoint sources, and a writable cache")]
+    SegmentPublicationUnavailable,
+
     #[error("API-key profiles require endpoint.base_url or a profile base_url")]
     MissingEndpointUrl,
 
@@ -514,6 +517,7 @@ impl AixError {
             Self::UnknownFormat { .. }
             | Self::ParseError { .. }
             | Self::UnknownDefaultProfile(_)
+            | Self::SegmentPublicationUnavailable
             | Self::InvalidWorkspacePath(_)
             | Self::DuplicateWorkspacePath(_)
             | Self::UnknownWorkspaceProfile { .. }

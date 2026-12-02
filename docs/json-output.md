@@ -275,3 +275,12 @@ Process exit codes are stable:
 | `4` | Authentication or authorization failure |
 | `5` | Network or gateway failure |
 | `6` | Gateway-reported budget or policy failure |
+
+
+### Segment budget observations
+
+`aix segment --format budget --json` adds `data.budget` with `status` equal to
+`observed`, `stale`, or `unavailable`. Only `observed` contains
+`remaining_usd` and a UTC `observed_at`. An observed amount is a signed value
+from an explicitly published key-budget snapshot, not a balance fetched just
+now. The ordinary `segment --json` schema is unchanged.

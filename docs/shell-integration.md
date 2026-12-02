@@ -85,10 +85,30 @@ numbers, `-`, `_`, and `.` with underscores so it can be used as prompt text.
 The JSON output preserves the exact configured name. Do not evaluate the JSON
 as shell code.
 
-aix only reads its main config and never fetches a budget, runs credential
-commands, resolves labels, or loads env files to render the segment. Budget
-amounts are intentionally omitted: identifying a cached budget would require
-resolving credentials.
+Normal segment rendering only reads the main config. It never fetches a budget
+online, runs credential commands, resolves labels, or loads env files.
+
+For a separate, optional budget segment, publish an observation explicitly:
+
+```sh
+aix spend --publish-segment
+aix segment --format budget
+aix segment --format budget --json
+```
+
+Publication forces a live spend lookup and saves just the observed key-budget
+amount and timestamps. The amount is not a current balance. The offline
+segment only displays it for the same profile and unchanged config, and only
+until the known reset or 15 minutes after publication, whichever comes first.
+A shorter non-zero cache TTL takes precedence. Expired and missing records
+produce `stale` and `unavailable` respectively, without a dollar amount.
+Credentials and gateway URLs are not stored in these records. `aix cache clear`
+removes them.
+
+Only statically configured API-key and gateway sources can be safely bound
+offline. Dynamic credential or endpoint sources, disabled caching, and
+unknown key-budget windows produce no amount. Do not move credentials from
+a secret manager into config merely to enable this display.
 
 Example Starship custom module:
 

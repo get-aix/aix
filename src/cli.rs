@@ -251,6 +251,9 @@ pub enum Command {
         /// Stop after this many snapshots when watching
         #[arg(long, requires = "watch", value_name = "N")]
         count: Option<std::num::NonZeroU32>,
+        /// Publish an expiring local key-budget snapshot for the shell prompt
+        #[arg(long, conflicts_with_all = ["history", "forecast", "compare", "export", "max_age", "watch"])]
+        publish_segment: bool,
         /// Always fetch fresh data, bypassing the cache (result is still cached)
         #[arg(long, visible_alias = "refresh", conflicts_with = "max_age")]
         no_cache: bool,
@@ -803,6 +806,7 @@ pub enum CurrentFormat {
 pub enum SegmentFormat {
     Compact,
     Profile,
+    Budget,
     Json,
 }
 

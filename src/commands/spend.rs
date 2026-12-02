@@ -1,4 +1,4 @@
-use crate::cache::{spend_history::Snapshot, Cache};
+use crate::cache::{prompt_budget, spend_history::Snapshot, Cache};
 use crate::commands::env::resolve_profile;
 use crate::commands::GatewayRequestOptions;
 use crate::config;
@@ -19,9 +19,17 @@ mod watch;
 pub(crate) use watch::WatchOptions;
 
 pub(crate) enum Mode {
-    Current { record: bool, policy: CachePolicy },
-    History { window_secs: u64 },
-    Csv { window_secs: u64 },
+    Current {
+        record: bool,
+        publish_segment: bool,
+        policy: CachePolicy,
+    },
+    History {
+        window_secs: u64,
+    },
+    Csv {
+        window_secs: u64,
+    },
     Forecast,
     Compare,
     Watch(WatchOptions),
@@ -35,7 +43,26 @@ pub async fn run(
 ) -> Result<()> {
     let GatewayRequestOptions { selection, timeout } = options;
     let path = config::find_config_path(config_path.as_deref())?.ok_or(AixError::NoConfigFile)?;
-    let cfg = config::load(&path)?;
+    let publishing = matches!(
+        mode,
+        Mode::Current {
+            publish_segment: true,
+            ..
+        }
+    );
+    let config_file = if publishing {
+        Some(
+            prompt_budget::ConfigFile::capture(&path)
+                .ok_or(AixError::SegmentPublicationUnavailable)?,
+        )
+    } else {
+        None
+    };
+    let cfg = config::load(
+        config_file
+            .as_ref()
+            .map_or(path.as_path(), prompt_budget::ConfigFile::path),
+    )?;
     config::validate(&cfg)?;
     config::load_env_files(&cfg)?;
 
@@ -47,6 +74,9 @@ pub async fn run(
             name: profile_name.clone(),
             available_hint: config::format_available_profiles(&cfg),
         })?;
+    if publishing && (cfg.cache.disabled || !prompt_budget::has_stable_sources(&cfg, profile)) {
+        return Err(AixError::SegmentPublicationUnavailable.into());
+    }
     let label = profile
         .label
         .as_ref()
@@ -64,7 +94,7 @@ pub async fn run(
         label,
     };
     let (policy, record) = match mode {
-        Mode::Current { policy, record } => (policy, record),
+        Mode::Current { policy, record, .. } => (policy, record),
         Mode::History { window_secs } => {
             let format = if json {
                 history::Format::Json
@@ -103,6 +133,21 @@ pub async fn run(
     // failure: report it instead of failing scripts that scan spend across
     // profiles. Other gateway errors keep their exit codes.
     let lookup = lookup_budget(&cache, base_url, api_key, policy, timeout).await?;
+
+    if let Some(config_file) = config_file {
+        let binding = config_file.bind(&profile.name);
+        let sample = lookup.as_ref().and_then(|lookup| {
+            let window = forecast::key_window(&lookup.budget, lookup.fetched_at)?;
+            Some(prompt_budget::Sample {
+                observed_at: lookup.fetched_at,
+                resets_at: window.end,
+                remaining_usd: window.budget_usd - lookup.budget.key_spent_usd,
+            })
+        });
+        cache
+            .publish_prompt_budget(&binding, sample)
+            .map_err(|_| AixError::SegmentPublicationUnavailable)?;
+    }
 
     let gateway = identity::identify(
         &cfg.endpoint,
