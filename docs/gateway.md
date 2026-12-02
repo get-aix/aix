@@ -156,11 +156,17 @@ aix status work --refresh
 # Use cached budget data only if it is younger than 5 minutes
 aix status work --max-age 5m
 
+# Inspect the last cached budget without making a gateway request
+aix status --all --offline
+
+# Show one line for a selected profile
+aix status work --compact
+
 # Emit the shared JSON envelope
 aix --json status work
 ```
 
-The OpenAI-compatible `GET /v1/models` probe is always live, including when
+With the default live status mode, the OpenAI-compatible `GET /v1/models` probe runs even when
 budget data comes from cache. `--refresh` and `--max-age` apply only to the
 budget cache; a successful probe reports its latency and authenticated state. The header
 handling described under model discovery applies here as well, so native
@@ -181,6 +187,17 @@ config errors still fail the command. Do not combine `--all` with an explicit
 profile. The overview does not show key suffixes or fingerprints.
 See [JSON output](json-output.md#multi-profile-status) for machine-readable
 results.
+
+Use `--offline` to skip model and budget HTTP requests and read only cached
+budget data, at any available age. The report marks connectivity and
+authentication as not checked and shows the age of any cached budget.
+A missing or disabled cache shows unavailable spend, not a confirmed budget
+or gateway failure. The selected profile's configured credential source is
+still resolved to identify its cache entry. `--offline` cannot be combined
+with `--refresh` or `--max-age`.
+
+`--compact` prints one line per profile without key metadata. It affects
+text output only; the all-profile text view is already compact.
 
 ## Diagnostics
 

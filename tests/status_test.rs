@@ -478,3 +478,71 @@ fn status_all_rejects_an_explicit_profile() {
             .stderr(predicates::str::contains("cannot be used with"));
     }
 }
+
+#[tokio::test]
+async fn offline_status_reports_cached_spend_without_claiming_reachability() {
+    let server = MockServer::start().await;
+    mount_models(&server, API_KEY, 1).await;
+    mount_budget(&server, API_KEY, native_budget(), 1).await;
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), Some("litellm"), API_KEY);
+
+    let cold = invoke(
+        &config,
+        cache_dir.path(),
+        &["status", "work", "--offline", "--json"],
+    );
+    assert!(cold.status.success(), "{cold:?}");
+    let json: Value = serde_json::from_slice(&cold.stdout).unwrap();
+    assert_eq!(json["data"]["gateway"]["status"], "not_checked");
+    assert_eq!(json["data"]["spend"]["status"], "unavailable");
+    assert!(json["data"]["gateway"]["latency_ms"].is_null());
+
+    assert!(invoke(&config, cache_dir.path(), &["status", "work"])
+        .status
+        .success());
+    server.verify().await;
+    drop(server);
+
+    let off = invoke(
+        &config,
+        cache_dir.path(),
+        &["status", "--all", "--offline", "--json"],
+    );
+    assert!(off.status.success(), "{off:?}");
+    let json: Value = serde_json::from_slice(&off.stdout).unwrap();
+    let row = &json["data"]["profiles"][0];
+    assert_eq!(row["status"], "not_checked");
+    assert_eq!(row["gateway"]["authentication_status"], "not_checked");
+    assert!(row["gateway"]["latency_ms"].is_null());
+    assert_eq!(row["spend"]["cache"]["source"], "cache");
+    assert_eq!(row["spend"]["key_spent_usd"], 41.53);
+
+    let compact = invoke(
+        &config,
+        cache_dir.path(),
+        &["status", "work", "--offline", "--compact"],
+    );
+    assert!(compact.status.success(), "{compact:?}");
+    let stdout = String::from_utf8(compact.stdout).unwrap();
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+    assert!(stdout.contains("not checked (offline)"), "{stdout}");
+    assert!(stdout.contains("$41.53 spent"), "{stdout}");
+    assert!(stdout.contains("cached"), "{stdout}");
+    assert!(!stdout.contains("1234"), "{stdout}");
+}
+
+#[test]
+fn offline_status_rejects_live_budget_options() {
+    for args in [
+        vec!["status", "--offline", "--refresh"],
+        vec!["status", "--offline", "--max-age", "5m"],
+    ] {
+        Command::cargo_bin("aix")
+            .unwrap()
+            .args(args)
+            .assert()
+            .code(2);
+    }
+}

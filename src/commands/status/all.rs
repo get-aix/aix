@@ -1,5 +1,5 @@
-use super::{inspect_profile, resolve_credentials, GatewayData};
-use crate::commands::spend::report::{CachePolicy, SpendAvailability, SpendData};
+use super::{compact_line, inspect_profile, resolve_credentials, GatewayData, Probe};
+use crate::commands::spend::report::SpendData;
 use crate::config;
 use crate::error::AixError;
 use crate::output;
@@ -31,6 +31,11 @@ enum ProfileOutcome {
         gateway: GatewayData,
         spend: Box<SpendData>,
     },
+    NotChecked {
+        label: String,
+        gateway: GatewayData,
+        spend: Box<SpendData>,
+    },
     Unsupported {
         code: &'static str,
     },
@@ -42,7 +47,7 @@ enum ProfileOutcome {
 pub(super) async fn run(
     cfg: config::Config,
     json_output: bool,
-    policy: CachePolicy,
+    probe: Probe,
     timeout: Duration,
 ) -> Result<()> {
     let mut names: Vec<_> = cfg.profiles.keys().cloned().collect();
@@ -61,9 +66,7 @@ pub(super) async fn run(
                 })
                 .await;
                 let result = match credentials {
-                    Ok(Ok(credentials)) => {
-                        inspect_profile(&cfg, credentials, policy, timeout).await
-                    }
+                    Ok(Ok(credentials)) => inspect_profile(&cfg, credentials, probe, timeout).await,
                     Ok(Err(error)) => Err(error),
                     Err(_) => {
                         return ProfileStatus {
@@ -73,6 +76,13 @@ pub(super) async fn run(
                     }
                 };
                 let outcome = match result {
+                    Ok(status) if status.gateway.latency_ms.is_none() => {
+                        ProfileOutcome::NotChecked {
+                            label: status.profile.label,
+                            gateway: status.gateway,
+                            spend: Box::new(status.spend),
+                        }
+                    }
                     Ok(status) => ProfileOutcome::Reachable {
                         label: status.profile.label,
                         gateway: status.gateway,
@@ -110,33 +120,13 @@ fn print_all_human(status: &AllStatusData) {
                 label,
                 gateway,
                 spend,
+            }
+            | ProfileOutcome::NotChecked {
+                label,
+                gateway,
+                spend,
             } => {
-                let profile = if row.name == *label {
-                    row.name.clone()
-                } else {
-                    format!("{} · {label}", row.name)
-                };
-                let gateway_kind = gateway
-                    .gateway
-                    .as_deref()
-                    .map_or_else(String::new, |kind| format!("{kind} · "));
-                let budget = match spend.status {
-                    SpendAvailability::Available => {
-                        match (spend.key_spent_usd, spend.remaining_usd) {
-                            (Some(spent), Some(remaining)) => {
-                                format!("${spent:.2} spent · ${remaining:.2} remaining")
-                            }
-                            (Some(spent), None) => format!("${spent:.2} spent"),
-                            _ => "spend unavailable".into(),
-                        }
-                    }
-                    SpendAvailability::Unsupported => "spend unsupported".into(),
-                    SpendAvailability::Unavailable => "spend unavailable".into(),
-                };
-                println!(
-                    "  {profile}: {gateway_kind}reachable · {}ms · {budget}",
-                    gateway.latency_ms
-                );
+                println!("  {}", compact_line(&row.name, label, gateway, spend));
             }
             ProfileOutcome::Unsupported { .. } => {
                 println!("  {}: unsupported (ChatGPT profile)", row.name);

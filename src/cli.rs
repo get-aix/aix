@@ -200,6 +200,12 @@ pub enum Command {
         /// Show gateway and budget status across all configured profiles
         #[arg(long, conflicts_with_all = ["status_profile", "profile"])]
         all: bool,
+        /// Read local cached spend without checking connectivity
+        #[arg(long, conflicts_with_all = ["refresh", "max_age"])]
+        offline: bool,
+        /// Render one line per profile without printing key metadata
+        #[arg(long)]
+        compact: bool,
         /// Refresh spend data instead of using a cached response
         #[arg(long, visible_alias = "no-cache", conflicts_with = "max_age")]
         refresh: bool,

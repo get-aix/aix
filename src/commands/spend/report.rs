@@ -43,20 +43,8 @@ pub(crate) async fn lookup_budget(
     timeout: Duration,
 ) -> Result<Option<BudgetLookup>, AixError> {
     if let CachePolicy::Use(freshness) = policy {
-        let cached = cache.get_slot(
-            crate::cache::CacheSlot::Budget,
-            base_url,
-            api_key,
-            freshness,
-        );
-        if let Some((data, fetched_at)) = cached {
-            if let Some(budget) = BudgetInfo::from_cache_value(&data) {
-                return Ok(Some(BudgetLookup {
-                    budget,
-                    source: SpendSource::Cache,
-                    fetched_at,
-                }));
-            }
+        if let Some(lookup) = cached_budget(cache, base_url, api_key, freshness) {
+            return Ok(Some(lookup));
         }
     }
 
@@ -78,6 +66,25 @@ pub(crate) async fn lookup_budget(
         }) => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+pub(crate) fn cached_budget(
+    cache: &Cache,
+    base_url: &str,
+    api_key: &str,
+    freshness: Freshness,
+) -> Option<BudgetLookup> {
+    let (data, fetched_at) = cache.get_slot(
+        crate::cache::CacheSlot::Budget,
+        base_url,
+        api_key,
+        freshness,
+    )?;
+    Some(BudgetLookup {
+        budget: BudgetInfo::from_cache_value(&data)?,
+        source: SpendSource::Cache,
+        fetched_at,
+    })
 }
 
 /// Gateway kind remembered from the last budget response, at any age. This
