@@ -4,6 +4,15 @@ pub enum AixError {
     #[error("not yet implemented: {0}")]
     NotImplemented(&'static str),
 
+    #[error("bench requires one to three distinct, nonempty models after alias resolution")]
+    InvalidBenchModels,
+
+    #[error("cannot establish benchmark pricing for model {model:?}")]
+    BenchPricingUnavailable { model: String },
+
+    #[error("benchmark estimate ${estimate:.8} exceeds the requested ceiling ${ceiling:.8}")]
+    BenchEstimateExceeded { estimate: f64, ceiling: f64 },
+
     #[error("unknown config format: {ext}")]
     UnknownFormat { ext: String },
 
@@ -483,6 +492,9 @@ impl AixError {
             | Self::AmbiguousSecretSource { .. }
             | Self::NoConfigFile
             | Self::ProfileNotFound { .. }
+            | Self::InvalidBenchModels
+            | Self::BenchPricingUnavailable { .. }
+            | Self::BenchEstimateExceeded { .. }
             | Self::NoProfile
             | Self::DuplicateLabel { .. }
             | Self::NoProfilesConfigured
@@ -576,6 +588,9 @@ impl AixError {
         match self {
             Self::NoConfigFile => "config_not_found",
             Self::ProfileNotFound { .. } => "profile_not_found",
+            Self::InvalidBenchModels => "invalid_bench_models",
+            Self::BenchPricingUnavailable { .. } => "bench_pricing_unavailable",
+            Self::BenchEstimateExceeded { .. } => "bench_estimate_exceeded",
             Self::NoProfile | Self::NoInteractiveTerminal => "no_profile_selected",
             Self::SelectionCancelled => "selection_cancelled",
             Self::ChatGptAuthUnsupported

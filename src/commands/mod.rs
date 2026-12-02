@@ -1,5 +1,6 @@
 pub mod ask;
 pub mod auth;
+pub mod bench;
 use std::time::Duration;
 
 pub mod cache;

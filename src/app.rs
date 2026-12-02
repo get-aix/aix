@@ -258,6 +258,24 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             )
             .await
         }
+        Command::Bench {
+            models,
+            suite,
+            samples,
+            execute: _,
+            max_estimated_usd,
+        } => {
+            crate::commands::bench::run(
+                request_options_for(None),
+                config_path,
+                json,
+                models,
+                suite,
+                samples,
+                max_estimated_usd,
+            )
+            .await
+        }
         Command::Usage {
             usage_profile,
             all_profiles,
