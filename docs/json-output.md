@@ -1,6 +1,6 @@
 # JSON output and exit codes
 
-The global `--json` flag is currently supported by `current`, `segment`, `profiles`, `policies`, `policy`, `spend`, `models`, `status`, `doctor`, `gate`, `usage`, `ask`, `prompt`, `runs`, and `auth status`. It can appear before or after the command. Existing JSON forms remain supported. Other commands with their own output options, such as `aix env --format json`, keep those existing formats; using the global `--json` flag with an unsupported command is a validation error.
+The global `--json` flag is currently supported by `current`, `segment`, `profiles`, `policies`, `policy`, `spend`, `models`, `status`, `doctor`, `gate`, `usage`, `ask`, `cmd`, `prompt`, `runs`, and `auth status`. It can appear before or after the command. Existing JSON forms remain supported. Other commands with their own output options, such as `aix env --format json`, keep those existing formats; using the global `--json` flag with an unsupported command is a validation error.
 
 JSON mode writes exactly one JSON document to stdout on success. Errors and diagnostics go to stderr, and a failed JSON command leaves stdout empty; `doctor` sends its failed-check report to stderr so callers can inspect the findings there. The envelope is owned by `aix`:
 

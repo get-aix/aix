@@ -99,6 +99,25 @@ when = "command -v aix >/dev/null 2>&1"
 format = '[$output]($style) '
 ```
 
+## Command suggestions
+
+`aix cmd` sends your explicit instruction to the AI gateway selected by your
+profile and prints one command as text. It never executes, copies, evaluates,
+or inserts the suggestion into your shell. Review it before running anything.
+
+```sh
+aix cmd "find files larger than 500 MiB under the current directory"
+aix cmd --shell bash --model fast "show the five processes using the most memory"
+aix cmd --json "print the working directory"
+```
+
+The default dialect is POSIX `sh`; use `--shell` to choose another supported
+shell. The command does not read shell history, stdin, or project files.
+Do not include credentials or private data in the instruction. A multiline
+response, terminal control sequence, or unsupported suggestion is rejected
+instead of being printed. JSON uses the standard inference response envelope
+with the command suggestion in `data.content`.
+
 ## Explicit credential export with `aix env`
 
 `aix env` is available for workflows that intentionally need credential

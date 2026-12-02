@@ -102,6 +102,9 @@ pub enum AixError {
     #[error("`aix ask` needs a prompt or non-empty piped stdin; see `aix ask --help`")]
     AskInputRequired,
 
+    #[error("{0}")]
+    ShellAssistantInput(&'static str),
+
     #[error("prompt names must not be empty")]
     EmptyPromptName,
 
@@ -458,6 +461,7 @@ impl AixError {
             | Self::NoModelConfigured
             | Self::AskInstructionRequired
             | Self::AskInputRequired
+            | Self::ShellAssistantInput(_)
             | Self::EmptyPromptName
             | Self::PromptNameRequired
             | Self::EmptyPromptField { .. }
