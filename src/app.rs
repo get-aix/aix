@@ -27,6 +27,7 @@ pub async fn run() -> ExitCode {
         }
     };
 
+    crate::output::human::initialize(cli.plain || cli.json);
     let json_error_command =
         (cli.error_format == crate::cli::ErrorFormat::Json).then(|| cli.command.json_name());
     match dispatch(cli).await {

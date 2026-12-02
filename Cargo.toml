@@ -48,6 +48,8 @@ axum        = { version = "0.8", default-features = false, features = ["http1", 
 futures-util = "0.3"
 tokio       = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util", "sync", "process"] }
 owo-colors  = { version = "4", features = ["supports-colors"] }
+gilt        = { version = "2.3", default-features = false }
+terminal_size = "0.4"
 chrono      = { version = "0.4", default-features = false, features = ["clock", "std"] }
 uuid        = { version = "1", features = ["serde", "v4"] }
 base64      = "0.22"
