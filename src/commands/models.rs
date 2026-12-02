@@ -72,7 +72,7 @@ pub async fn run(
 
 /// Read the model catalog from the cache or the gateway; a live result is
 /// written back.
-async fn lookup_catalog(
+pub(super) async fn lookup_catalog(
     cache: &Cache,
     base_url: &str,
     api_key: &str,

@@ -361,3 +361,28 @@ aix cache clear
 ```
 
 Deletes all cached response files and prints a count of removed files.
+
+## Model recommendations
+
+```bash
+aix --profile work recommend --task coding --budget low
+aix recommend --context 64000 --capability vision --prefer-model fast
+aix recommend --max-cost-usd 0.01 --input-tokens 2000 --output-tokens 1000 --json
+```
+
+`recommend` uses the selected profile's model catalog. It reads cached
+metadata or makes the same catalog requests as `aix models --detailed`; it
+never sends an inference request. Use `--refresh` to refresh catalog metadata.
+
+Candidates must meet every requested mode, capability, context, and cost
+constraint. Unknown metadata cannot satisfy a constraint. Coding and text
+select advertised chat or responses models, not measured coding quality.
+Explicit `--prefer-model` IDs or configured aliases are tried in order,
+followed by the configured default, then known estimated costs and model IDs.
+`--budget low` and `--cheapest` rank by known estimated cost first and exclude
+unpriced candidates. Estimates multiply advertised input and output prices by
+the supplied token counts and do not account for cached tokens, add-ons or
+remaining quota. The defaults are 1,000 input and 500 output tokens; for
+embedding models, pass `--output-tokens 0` to estimate input-only pricing.
+An empty result means no catalog model met the supplied criteria. JSON
+returns up to ten ranked rows and the total matching count.

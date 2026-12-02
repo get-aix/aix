@@ -211,6 +211,16 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             )
             .await
         }
+        Command::Recommend { criteria, refresh } => {
+            crate::commands::recommend::run(
+                request_options_for(None),
+                config_path,
+                json,
+                criteria,
+                CachePolicy::from_flags(refresh, None),
+            )
+            .await
+        }
         Command::Usage {
             usage_profile,
             all_profiles,

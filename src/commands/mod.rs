@@ -15,6 +15,7 @@ pub mod models;
 pub mod policies;
 pub mod profiles;
 pub mod prompt;
+pub mod recommend;
 pub mod run;
 pub mod runs;
 pub mod shell;
