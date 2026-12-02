@@ -1,3 +1,5 @@
+use super::grouped::{self, GroupedUsage};
+use crate::cli::UsageGroupBy;
 use crate::usage_event::{LocalUsageEvent, UsageCompleteness, UsageOutcome};
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::Serialize;
@@ -6,10 +8,11 @@ use std::collections::BTreeMap;
 #[derive(Serialize)]
 pub(super) struct LocalUsageReport {
     source: &'static str,
+    coverage: &'static str,
     status: LocalReportStatus,
     start_date: String,
     end_date: String,
-    profile: String,
+    profile: Option<String>,
     metrics: LocalUsageMetrics,
     daily: Vec<DailyUsage>,
     models: Vec<ModelUsage>,
@@ -17,6 +20,8 @@ pub(super) struct LocalUsageReport {
     protocols: Vec<ProtocolUsage>,
     runs: Vec<RunUsage>,
     billing: LocalBilling,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grouped: Option<GroupedUsage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -35,7 +40,8 @@ enum LocalReportStatus {
 pub(super) struct LocalUsageContext {
     pub start_date: NaiveDate,
     pub end_date: NaiveDate,
-    pub profile: String,
+    pub profile: Option<String>,
+    pub group_by: Option<UsageGroupBy>,
     pub is_chatgpt: bool,
     pub storage_unavailable: bool,
     pub scan_incomplete: bool,
@@ -43,8 +49,8 @@ pub(super) struct LocalUsageContext {
 }
 
 #[derive(Clone, Copy, Default, Serialize)]
-struct LocalUsageMetrics {
-    request_count: u64,
+pub(super) struct LocalUsageMetrics {
+    pub(super) request_count: u64,
     successful_requests: u64,
     failed_requests: u64,
     incomplete_requests: u64,
@@ -53,14 +59,14 @@ struct LocalUsageMetrics {
     cache_read_input_tokens: Option<u64>,
     cache_write_input_tokens: Option<u64>,
     output_tokens: Option<u64>,
-    total_tokens: Option<u64>,
+    pub(super) total_tokens: Option<u64>,
     usage_completeness: UsageCompletenessCounts,
     #[serde(skip)]
     initialized: bool,
 }
 
 impl LocalUsageMetrics {
-    fn add_event(&mut self, event: &LocalUsageEvent) {
+    pub(super) fn add_event(&mut self, event: &LocalUsageEvent) {
         if !self.initialized {
             self.input_tokens_total = Some(0);
             self.input_tokens_uncached = Some(0);
@@ -182,6 +188,7 @@ impl LocalUsageReport {
             storage_unavailable,
             scan_incomplete,
             model_filter,
+            group_by,
         } = context;
         let mut metrics = LocalUsageMetrics::default();
         let mut daily = BTreeMap::<NaiveDate, LocalUsageMetrics>::new();
@@ -239,6 +246,7 @@ impl LocalUsageReport {
             .map(|(run_id, metrics)| RunUsage { run_id, metrics })
             .collect();
 
+        let grouped = group_by.map(|dimension| grouped::summarize(&events, dimension));
         let billing = local_billing(&events, is_chatgpt);
         let status = if storage_unavailable {
             LocalReportStatus::Unavailable
@@ -261,6 +269,7 @@ impl LocalUsageReport {
 
         Self {
             source: "local_gateway",
+            coverage: "observed_local_gateway_and_bridge_only",
             status,
             start_date: start_date.format("%Y-%m-%d").to_string(),
             end_date: end_date.format("%Y-%m-%d").to_string(),
@@ -272,6 +281,7 @@ impl LocalUsageReport {
             protocols,
             runs,
             billing,
+            grouped,
             message,
             model_filter,
         }
@@ -279,8 +289,13 @@ impl LocalUsageReport {
 
     pub(super) fn print_human(&self) {
         println!("Usage {} through {}", self.start_date, self.end_date);
-        println!("Profile {}", self.profile);
+        if let Some(profile) = &self.profile {
+            println!("Profile {profile}");
+        } else {
+            println!("All locally recorded profiles");
+        }
         println!("Observed locally");
+        println!("Coverage: local gateway and bridge events only; direct traffic is not included.");
         if let Some(message) = &self.message {
             println!("  {message}");
         }
@@ -336,6 +351,10 @@ impl LocalUsageReport {
             LocalBillingStatus::Unavailable => println!("  Spend           unavailable"),
         }
 
+        if let Some(grouped) = &self.grouped {
+            grouped.print_human();
+            return;
+        }
         print_daily(&self.daily);
         print_models(&self.models);
         print_tools(&self.tools);
@@ -401,7 +420,7 @@ fn local_date(unix_ms: u64) -> Option<NaiveDate> {
         .map(|date| date.with_timezone(&Local).date_naive())
 }
 
-fn display_count(value: Option<u64>) -> String {
+pub(super) fn display_count(value: Option<u64>) -> String {
     value.map_or_else(|| "unavailable".to_string(), |count| count.to_string())
 }
 

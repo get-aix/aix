@@ -257,7 +257,8 @@ Neither mode prints API keys, resolved secret-backed URLs, secret-file contents,
 ## Local usage
 
 `aix usage` reports locally observed request and token activity for the selected
-profile. It reads aix's local usage-event store only: it does not contact a
+profile, or across all recorded profiles with `--all`. It reads aix's local
+usage and run metadata only: it does not contact a
 gateway, resolve API keys or gateway URLs, or fetch upstream history. For current
 gateway-reported budget information, use `aix spend`.
 
@@ -287,6 +288,15 @@ aix usage work --protocol openai_responses
 aix usage work --tool opencode
 aix usage work --run RUN_ID
 
+# Group observations across all recorded profiles
+aix usage --all --since 7d --group-by profile
+aix usage work --since 7d --group-by model
+aix usage --all --group-by tool
+aix usage --all --group-by project --json
+
+# Explicitly attach a project label to a managed run
+aix run --tag project:my-app -- codex
+
 # Stable JSON envelope
 aix usage work --json
 ```
@@ -295,7 +305,16 @@ aix usage work --json
 with `--start`/`--end`. Explicit dates must both be supplied as inclusive
 `YYYY-MM-DD` dates, with the end on or after the start. Model, protocol, tool,
 and run filters match exact IDs/names. The default range is the last 30 local
-calendar dates, including today.
+calendar dates, including today. `--all` reads all profiles in the selected local
+state directory without loading config, including records from profiles that no
+longer exist. It cannot be combined with an explicit profile.
+
+`--group-by` shows totals by model, tool, profile, or project. Project attribution
+requires an existing matching managed-run record with one unambiguous
+`project:NAME` tag; use up to 64 ASCII letters, digits, dots, underscores or
+hyphens. No paths or repository names are inferred. Missing attribution is shown
+as `(unattributed)` (JSON: `null`). The grouped view has the same coverage limits
+as the original report.
 
 JSON output uses the shared envelope. `usage.data` contains the selected date
 range, local request/token metrics, daily and model/tool/protocol/run
@@ -303,7 +322,9 @@ breakdowns, and billing status. A cost is shown only when observed events carry
 an authoritative cost; unknown cost is reported as unavailable, and ChatGPT
 plan usage is not treated as USD spend. The `model_filter` field is included
 when `--model` is applied. Local reports contain no prompts, secret values, or
-upstream response fields.
+upstream response fields. `coverage` makes the observed-local-only scope explicit.
+With `--all`, `profile` is null; if `--group-by` is supplied, `grouped` contains
+`by` and `rows` (each with `key` and `metrics`).
 
 ## Cache
 

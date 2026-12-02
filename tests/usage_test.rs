@@ -516,3 +516,137 @@ async fn api_key_usage_needs_no_gateway_or_key_secret_and_reports_unknown_cost_s
     assert!(!stdout.contains("AIX_USAGE_MISSING_PROFILE_URL"));
     assert!(server.received_requests().await.unwrap().is_empty());
 }
+
+#[test]
+fn usage_groups_only_observed_events_and_explicit_projects() {
+    let dir = TempDir::new().unwrap();
+    let state = dir.path().join("state");
+    let today = Local::now().date_naive();
+    let date = today.format("%Y-%m-%d").to_string();
+    let run_id = "00000000-0000-4000-8000-000000000033";
+    let recorded_run = state.join("runs").join(run_id);
+    std::fs::create_dir_all(&recorded_run).unwrap();
+    std::fs::write(
+        recorded_run.join("1.json"),
+        serde_json::to_vec(&json!({
+            "schema_version": 3,
+            "run_id": run_id,
+            "tags": ["unrelated-private-tag", "project:client"],
+            "profile": "work",
+            "logical_tool_name": "codex",
+            "executable_name": "codex",
+            "started_at_unix_ms": 1,
+            "status": "succeeded"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    for (date, id, profile, tool, model, input) in [
+        (
+            today,
+            "00000000-0000-4000-8000-000000000011",
+            "work",
+            "codex",
+            Some("model-a"),
+            10,
+        ),
+        (
+            today,
+            "00000000-0000-4000-8000-000000000012",
+            "personal",
+            "opencode",
+            None,
+            20,
+        ),
+        (
+            today - Duration::days(1),
+            "00000000-0000-4000-8000-000000000013",
+            "work",
+            "codex",
+            Some("model-a"),
+            30,
+        ),
+    ] {
+        write_local_event(
+            &state,
+            date,
+            LocalEventFixture {
+                event_id: id,
+                profile,
+                tool,
+                // Both profiles reference this run, but only the matching profile can use its tag.
+                run_id: Some(run_id),
+                model,
+                protocol: "openai_responses",
+                outcome: "succeeded",
+                input_total: Some(input),
+                input_uncached: Some(input),
+                cache_read: Some(0),
+                cache_write: Some(0),
+                output: Some(1),
+                total: Some(input + 1),
+            },
+        );
+    }
+
+    for (dimension, first, second) in [
+        ("model", Value::Null, json!("model-a")),
+        ("tool", json!("codex"), json!("opencode")),
+        ("profile", json!("personal"), json!("work")),
+        ("project", Value::Null, json!("client")),
+    ] {
+        let output = Command::cargo_bin("aix")
+            .unwrap()
+            .args([
+                "usage",
+                "--all",
+                "--start",
+                &date,
+                "--end",
+                &date,
+                "--group-by",
+                dimension,
+                "--json",
+            ])
+            .env("AIX_CONFIG", dir.path().join("missing"))
+            .env("AIX_PROFILE", "work")
+            .env("AIX_STATE_DIR", &state)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let data = &report["data"];
+        assert_eq!(data["coverage"], "observed_local_gateway_and_bridge_only");
+        assert_eq!(data["profile"], Value::Null);
+        assert_eq!(data["metrics"]["request_count"], 2);
+        assert_eq!(data["grouped"]["by"], dimension);
+        let rows = data["grouped"]["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["key"], first);
+        assert_eq!(rows[1]["key"], second);
+        assert_eq!(rows[0]["metrics"]["request_count"], 1);
+        assert_eq!(rows[1]["metrics"]["request_count"], 1);
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("unrelated-private-tag"));
+    }
+}
+
+#[test]
+fn usage_all_rejects_explicit_profiles_regardless_of_flag_position() {
+    for args in [
+        vec!["usage", "work", "--all"],
+        vec!["--profile", "work", "usage", "--all"],
+        vec!["usage", "--all", "--profile", "work"],
+    ] {
+        Command::cargo_bin("aix")
+            .unwrap()
+            .args(args)
+            .assert()
+            .code(2)
+            .stderr(predicates::str::contains("cannot be combined"));
+    }
+}

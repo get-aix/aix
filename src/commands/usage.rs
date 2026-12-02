@@ -1,7 +1,8 @@
+mod grouped;
 mod local;
 mod range;
 
-use crate::cli::UsageRangeArgs;
+use crate::cli::{UsageGroupBy, UsageRangeArgs};
 use crate::commands::env::resolve_profile;
 use crate::commands::GatewayRequestOptions;
 use crate::config;
@@ -16,6 +17,8 @@ pub struct UsageOptions {
     pub request: GatewayRequestOptions,
     pub config_path: Option<PathBuf>,
     pub json: bool,
+    pub all_profiles: bool,
+    pub group_by: Option<UsageGroupBy>,
     pub date_range: UsageRangeArgs,
     pub model_filter: Option<String>,
     pub protocol_filter: Option<String>,
@@ -28,6 +31,8 @@ pub async fn run(command: UsageOptions) -> Result<()> {
         request,
         config_path,
         json,
+        all_profiles,
+        group_by,
         date_range,
         model_filter,
         protocol_filter,
@@ -36,25 +41,34 @@ pub async fn run(command: UsageOptions) -> Result<()> {
     } = command;
     let GatewayRequestOptions { selection, .. } = request;
     let range = range::UsageRange::from_args(&date_range, Local::now().date_naive())?;
-    let path = config::find_config_path(config_path.as_deref())?.ok_or(AixError::NoConfigFile)?;
-    let cfg = config::load(&path)?;
-    config::validate(&cfg)?;
-    config::load_env_files(&cfg)?;
+    let (profile_name, is_chatgpt) = if all_profiles {
+        (None, false)
+    } else {
+        let path =
+            config::find_config_path(config_path.as_deref())?.ok_or(AixError::NoConfigFile)?;
+        let cfg = config::load(&path)?;
+        config::validate(&cfg)?;
+        config::load_env_files(&cfg)?;
 
-    let profile_name = resolve_profile(selection, &cfg)?;
-    let profile = cfg
-        .profiles
-        .get(&profile_name)
-        .ok_or_else(|| AixError::ProfileNotFound {
-            name: profile_name.clone(),
-            available_hint: config::format_available_profiles(&cfg),
-        })?;
+        let profile_name = resolve_profile(selection, &cfg)?;
+        let profile = cfg
+            .profiles
+            .get(&profile_name)
+            .ok_or_else(|| AixError::ProfileNotFound {
+                name: profile_name.clone(),
+                available_hint: config::format_available_profiles(&cfg),
+            })?;
+        (
+            Some(profile_name),
+            profile.auth.local_usage_cost_is_not_applicable(),
+        )
+    };
 
     let (start_unix_ms, end_unix_ms) = range.local_unix_millis_bounds()?;
     let filter = UsageEventFilter {
         start_unix_ms,
         end_unix_ms,
-        profile: Some(profile_name.clone()),
+        profile: profile_name.clone(),
         logical_tool_name: tool_filter,
         model: model_filter.clone(),
         protocol: protocol_filter,
@@ -71,7 +85,8 @@ pub async fn run(command: UsageOptions) -> Result<()> {
             start_date: range.start,
             end_date: range.end,
             profile: profile_name,
-            is_chatgpt: profile.auth.local_usage_cost_is_not_applicable(),
+            is_chatgpt,
+            group_by,
             storage_unavailable,
             scan_incomplete,
             model_filter,
