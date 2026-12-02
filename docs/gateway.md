@@ -136,6 +136,27 @@ reports for the same endpoint. The unsupported result is not cached, and real
 failures (authentication, server errors, timeouts, malformed payloads) still
 exit non-zero. Native Anthropic endpoints, for example, have no `/v1/key/info`.
 
+### Watch current spend
+
+```bash
+aix spend work --watch
+aix spend work --watch --interval 30s --count 3 --json
+```
+
+Watch mode makes read-only requests for current key-budget metadata. The
+first snapshot is immediate. Later snapshots wait 60 seconds by default,
+or the explicit `--interval` (10 seconds to 60 minutes), after the preceding
+request completes. Stop with Ctrl-C or pass `--count` to stop after that
+many snapshots. Temporary errors show as unavailable with a redacted error
+code; a missing budget endpoint is unsupported. Neither is reported as
+zero spend.
+
+Watch mode bypasses the response cache without updating it or recording spend
+history. It cannot be combined with history, forecast, recording, or cache
+options. In JSON, each completed snapshot emits one compact envelope with
+`data.sample` (1-based) and UTC `data.observed_at` alongside the usual budget
+fields. One-shot spend output is unchanged.
+
 ### Spend history
 
 ```bash

@@ -48,18 +48,28 @@ pub(crate) async fn lookup_budget(
         }
     }
 
+    let lookup = fetch_budget(base_url, api_key, timeout).await?;
+    if let Some(lookup) = &lookup {
+        cache.put(base_url, api_key, &lookup.budget.to_cache_value());
+    }
+    Ok(lookup)
+}
+
+/// Fetch current key-budget metadata without reading or writing any cache.
+pub(super) async fn fetch_budget(
+    base_url: &str,
+    api_key: &str,
+    timeout: Duration,
+) -> Result<Option<BudgetLookup>, AixError> {
     match BudgetClient::with_timeout(base_url, api_key, timeout)
         .key_info()
         .await
     {
-        Ok(budget) => {
-            cache.put(base_url, api_key, &budget.to_cache_value());
-            Ok(Some(BudgetLookup {
-                budget,
-                source: SpendSource::Live,
-                fetched_at: crate::cache::now_secs(),
-            }))
-        }
+        Ok(budget) => Ok(Some(BudgetLookup {
+            budget,
+            source: SpendSource::Live,
+            fetched_at: crate::cache::now_secs(),
+        })),
         Err(AixError::GatewayError {
             status: 404 | 405 | 501,
             ..
