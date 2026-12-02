@@ -32,6 +32,16 @@ Use each row's `status` to check for failed probes. An emitted report is a
 successful command even when one or more rows failed. The single-profile JSON
 shape does not change.
 
+## Spend history
+
+`aix spend --history 7d --json` returns the usual `spend` envelope, with a
+different `data` object: `profile`, `window_secs`, `coverage`, and
+`snapshots`. Each snapshot has a UTC `observed_at` timestamp and a numeric
+`key_spent_usd` cumulative counter. `coverage` is `observed_snapshots`,
+`no_snapshots`, `cache_disabled`, or `local_history_unavailable`.
+Snapshots are not daily costs or a complete transaction history. The
+ordinary `aix spend --json` response is unchanged.
+
 ## Budget fields
 
 `spend.data` keeps its original `{ "spend": 41.53, "max_budget": 100.0 }`

@@ -9,6 +9,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub(crate) mod spend_history;
+
 pub struct Cache {
     base_dir: PathBuf,
     ttl_secs: u64,
