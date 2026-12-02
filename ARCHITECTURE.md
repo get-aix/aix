@@ -155,7 +155,7 @@ implicit filesystem/Git discovery, shell execution, or domain-specific dispatch.
 Owns reusable profile credential collection and `aix env` output formatting.
 **Rule:** credential output order is deterministic; format functions are pure.
 
-- `resolve_profile()`: effective explicit profile → config `default_profile` → interactive TUI (TTY only); `app.rs` gives a subcommand positional profile precedence over global `--profile`/`AIX_PROFILE`
+- `resolve_profile()`: effective explicit profile → workspace match → config `default_profile` → interactive TUI (TTY only); `app.rs` gives a subcommand positional profile precedence over global `--profile`/`AIX_PROFILE`
 - `collect_vars()`: builds the ordered `(name, value)` list for a given `ApiFormat`
 - `format_vars()`: dispatches to one of six format functions (sh / json / nu / fish / powershell / cmd)
 

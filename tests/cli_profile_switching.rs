@@ -772,3 +772,175 @@ fn check_powershell_syntax(snippet: &str) {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+fn workspace_config(dir: &assert_fs::TempDir) -> assert_fs::fixture::ChildPath {
+    let config_file = dir.child("aix.toml");
+    // All paths here are absolute. JSON quoting is also valid for these TOML strings.
+    let broad = serde_json::to_string(dir.child("work").path()).unwrap();
+    let nested = serde_json::to_string(dir.child("work/project").path()).unwrap();
+    config_file
+        .write_str(&format!(
+            r#"default_profile = "personal"
+
+[[workspaces]]
+path = {broad}
+profile = "work"
+
+[[workspaces]]
+path = {nested}
+profile = "project"
+
+[endpoint]
+base_url = "https://gateway.example"
+
+[profiles.work]
+api_key = "work-key"
+[profiles.personal]
+api_key = "personal-key"
+[profiles.project]
+api_key = "project-key"
+"#
+        ))
+        .unwrap();
+    config_file
+}
+
+#[test]
+fn workspace_picks_closest_ancestor_and_not_a_sibling_prefix() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let config_file = workspace_config(&dir);
+    for (relative, expected) in [
+        ("work/other", "work"),
+        ("work/project/nested", "project"),
+        ("workspace", "personal"),
+        ("work/project-sibling", "work"),
+    ] {
+        let cwd = dir.child(relative);
+        cwd.create_dir_all().unwrap();
+        cmd()
+            .env("AIX_CONFIG", config_file.path())
+            .env_remove("AIX_PROFILE")
+            .current_dir(cwd.path())
+            .arg("current")
+            .assert()
+            .success()
+            .stdout(format!("{expected}\n"));
+    }
+}
+
+#[test]
+fn workspace_profile_is_used_for_credentials_unless_overridden() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let config_file = workspace_config(&dir);
+    let cwd = dir.child("work/project");
+    cwd.create_dir_all().unwrap();
+    let command = || {
+        let mut command = cmd();
+        command
+            .env("AIX_CONFIG", config_file.path())
+            .env_remove("AIX_PROFILE")
+            .current_dir(cwd.path());
+        command
+    };
+    for (flags, env_profile, expected_key) in [
+        (&["env", "--format", "json"][..], None, "project-key"),
+        (&["env", "--format", "json"][..], Some("work"), "work-key"),
+        (
+            &["--profile", "personal", "env", "--format", "json"][..],
+            Some("work"),
+            "personal-key",
+        ),
+        (
+            &[
+                "--profile",
+                "personal",
+                "env",
+                "project",
+                "--format",
+                "json",
+            ][..],
+            Some("work"),
+            "project-key",
+        ),
+    ] {
+        let mut cmd = command();
+        if let Some(profile) = env_profile {
+            cmd.env("AIX_PROFILE", profile);
+        }
+        let output = cmd
+            .args(flags)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let data: serde_json::Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(data["OPENAI_API_KEY"], expected_key);
+    }
+    let output = command()
+        .args(["current", "--explain", "--json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let data: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(data["data"]["source"], "workspace");
+    assert_eq!(data["data"]["workspace"], cwd.path().to_str().unwrap());
+    command()
+        .env("AIX_PROFILE", "work")
+        .args(["--profile", "personal", "current", "--explain"])
+        .assert()
+        .success()
+        .stdout("personal\nSource: --profile\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_symlink_cannot_select_profile_of_its_parent() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let config_file = workspace_config(&dir);
+    let work = dir.child("work");
+    let outside = dir.child("outside");
+    work.create_dir_all().unwrap();
+    outside.create_dir_all().unwrap();
+    let alias = work.join("link");
+    std::os::unix::fs::symlink(outside.path(), &alias).unwrap();
+
+    cmd()
+        .env("AIX_CONFIG", config_file.path())
+        .env_remove("AIX_PROFILE")
+        .current_dir(alias)
+        .arg("current")
+        .assert()
+        .success()
+        .stdout("personal\n");
+}
+
+#[test]
+fn workspace_rejects_relative_paths_and_unknown_profiles() {
+    let file = assert_fs::NamedTempFile::new("aix.toml").unwrap();
+    for (path, profile, expected) in [
+        ("relative/path", "work", "must be absolute or start with ~/"),
+        ("~/projects/missing", "other", "refers to undefined profile"),
+    ] {
+        let config = format!(
+            r#"
+[endpoint]
+base_url = "https://gateway.example"
+[profiles.work]
+api_key = "work-key"
+[[workspaces]]
+path = "{path}"
+profile = "{profile}"
+"#
+        );
+        file.write_str(&config).unwrap();
+        cmd()
+            .env("AIX_CONFIG", file.path())
+            .args(["config", "validate"])
+            .assert()
+            .failure()
+            .stderr(predicates::str::contains(expected));
+    }
+}

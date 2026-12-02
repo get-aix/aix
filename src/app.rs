@@ -90,7 +90,13 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             shell,
             format,
         } => crate::commands::use_profile::run(profile, clear, shell, format, config_path),
-        Command::Current { format } => crate::commands::current::run(config_path, json, format),
+        Command::Current { format, explain } => crate::commands::current::run(
+            config_path,
+            explicit_global_profile,
+            json,
+            format,
+            explain,
+        ),
         Command::Profiles => crate::commands::profiles::run(config_path, json),
         Command::Policies => crate::commands::policies::list(config_path, json),
         Command::Policy { action } => match action {

@@ -33,7 +33,7 @@ Keep modules small. No god files.
 
 Profiles are named sets of `(label, api_key)`. Gateway config (`base_url`) lives in the `[endpoint]` block.
 For profile-resolving commands, a positional profile overrides global `--profile`/`AIX_PROFILE`,
-which overrides `default_profile`; interactive selection is the TTY-only final fallback.
+which overrides workspace matching and then `default_profile`; interactive selection is the TTY-only final fallback.
 Never embed a URL, key, or profile name as a compile-time constant in command logic.
 
 `api_format` is a launch setting only: it may appear under `[tools.<name>]`, not on a profile or

@@ -8,6 +8,7 @@
 | `[tools.<name>]`, `[profiles.<name>.tool_configs]` | [Running AI tools](tools.md) |
 | `[prompts.<name>]` | [One-shot inference](inference.md#reusable-prompt-presets) |
 | `[run_policies.<name>]` | [Managed runs](runs.md#run-policies) |
+| `[[workspaces]]` | [Workspace profiles](#workspace-profiles) |
 | `[cache]` | [Gateway commands](gateway.md#cache-configuration) |
 
 If you deploy with Nix, the [home-manager module](nix.md) generates this file for you.
@@ -65,7 +66,7 @@ api_key = "sk-fake-0000000000000000000000000000000000000000000000"
 ```toml
 # ~/.config/aix/aix.toml
 
-# Profile used after --profile and AIX_PROFILE, before the interactive picker.
+# Profile used after explicit selection and workspace matching, before the picker.
 # Remove it to let interactive invocations open the picker when no profile is selected.
 default_profile = "work"
 
@@ -170,3 +171,38 @@ programs.aix.profiles.work.models = {
 ```
 
 `aix ask` uses this configuration and shared resolver for [one-shot inference](inference.md).
+
+## Workspace profiles
+
+In your usual, trusted AIX config file, map project directories to profiles:
+
+```toml
+[[workspaces]]
+path = "~/work"
+profile = "work"
+
+[[workspaces]]
+path = "~/work/side-project"
+profile = "personal"
+```
+
+A path must be absolute or start with `~/`, and the profile must be defined in
+the same config. An entry only matches an existing directory and its descendants.
+The closest configured ancestor wins. Paths are resolved through symlinks before
+comparison; if two configured aliases resolve to the same directory, the first
+entry wins. AIX does not read a project-local config because you change into a
+directory. The Home Manager module does not yet expose a workspace option.
+
+For commands with profile selection, the order is a positional profile (if
+supported), `--profile`, `AIX_PROFILE`, workspace, `default_profile`, and finally
+the interactive picker (where supported). Fixed profiles in run policies retain
+their existing precedence. To check the selected profile without printing
+credentials or prompting:
+
+```sh
+aix current
+aix current --explain
+```
+
+`aix current` still ignores invalid `AIX_PROFILE` and `default_profile` values
+for display; use `aix config validate` to validate the configuration.

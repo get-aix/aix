@@ -17,6 +17,18 @@ pub enum AixError {
     #[error("default_profile \"{0}\" is not defined in profiles")]
     UnknownDefaultProfile(String),
 
+    #[error("workspace path {0:?} must be absolute or start with ~/")]
+    InvalidWorkspacePath(std::path::PathBuf),
+
+    #[error("workspace path {0:?} is configured more than once")]
+    DuplicateWorkspacePath(std::path::PathBuf),
+
+    #[error("workspace {path:?} refers to undefined profile {profile:?}")]
+    UnknownWorkspaceProfile {
+        path: std::path::PathBuf,
+        profile: String,
+    },
+
     #[error("API-key profiles require endpoint.base_url or a profile base_url")]
     MissingEndpointUrl,
 
@@ -421,6 +433,9 @@ impl AixError {
             Self::UnknownFormat { .. }
             | Self::ParseError { .. }
             | Self::UnknownDefaultProfile(_)
+            | Self::InvalidWorkspacePath(_)
+            | Self::DuplicateWorkspacePath(_)
+            | Self::UnknownWorkspaceProfile { .. }
             | Self::MissingEndpointUrl
             | Self::ChatGptProfileBaseUrl { .. }
             | Self::ChatGptAuthUnsupported
