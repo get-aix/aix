@@ -153,7 +153,13 @@ pub(super) fn run(
     if json {
         output::print_json("spend", ForecastReport { profile, outcome })?;
     } else {
-        println!("Observed key-spend forecast · {}", profile.name);
+        let rich = output::human::enabled();
+        let name = if rich {
+            output::human::sanitize(&profile.name)
+        } else {
+            profile.name
+        };
+        println!("Observed key-spend forecast · {name}");
         match outcome {
             Outcome::Estimated {
                 observed_from,
@@ -173,7 +179,32 @@ pub(super) fn run(
                 println!(
                     "At reset       ~${estimated_at_reset_usd:.2} if the observed rate continues"
                 );
-                if estimated_over_budget {
+                if rich {
+                    let width = output::human::width().saturating_sub(15).clamp(8, 40);
+                    println!(
+                        "
+Key budget scale ($0 to ${key_budget_usd:.2})"
+                    );
+                    println!(
+                        "Current        {}",
+                        output::human::bar(key_spent_usd, key_budget_usd, width)
+                    );
+                    println!(
+                        "At reset       {}",
+                        output::human::bar(estimated_at_reset_usd, key_budget_usd, width)
+                    );
+                    if estimated_over_budget {
+                        println!(
+                            "Estimate above the key budget by ${:.2}.",
+                            estimated_at_reset_usd - key_budget_usd
+                        );
+                    } else {
+                        println!(
+                            "Estimated remaining at reset: ${:.2}.",
+                            key_budget_usd - estimated_at_reset_usd
+                        );
+                    }
+                } else if estimated_over_budget {
                     println!("Estimate above the key budget.");
                 }
             }

@@ -50,6 +50,7 @@ tokio       = { version = "1", features = ["macros", "rt-multi-thread", "net", "
 owo-colors  = { version = "4", features = ["supports-colors"] }
 gilt        = { version = "2.3", default-features = false }
 terminal_size = "0.4"
+textplots    = { version = "0.8.7", default-features = false }
 chrono      = { version = "0.4", default-features = false, features = ["clock", "std"] }
 uuid        = { version = "1", features = ["serde", "v4"] }
 base64      = "0.22"

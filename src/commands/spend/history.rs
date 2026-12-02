@@ -5,6 +5,8 @@ use crate::output;
 use color_eyre::Result;
 use serde::Serialize;
 
+mod plot;
+
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Coverage {
@@ -91,7 +93,13 @@ pub(super) fn run(
 }
 
 fn print_human(report: &HistoryReport) {
-    println!("Observed key spend · {}", report.profile.name);
+    let rich = output::human::enabled();
+    let name = if rich {
+        output::human::sanitize(&report.profile.name)
+    } else {
+        report.profile.name.clone()
+    };
+    println!("Observed key spend · {name}");
     match report.coverage {
         Coverage::NoSnapshots => println!(
             "No live spend snapshots in this window. Run `aix spend <PROFILE> --record --refresh` to record one."
@@ -101,6 +109,12 @@ fn print_human(report: &HistoryReport) {
         }
         Coverage::LocalHistoryUnavailable => println!("The local spend history could not be read."),
         Coverage::ObservedSnapshots => {
+            if rich {
+                if let Some(chart) = plot::overview(&report.snapshots, output::human::width()) {
+                    println!("{chart}");
+                    return;
+                }
+            }
             println!("Timestamp (UTC)             Key spend");
             for snapshot in &report.snapshots {
                 println!(
