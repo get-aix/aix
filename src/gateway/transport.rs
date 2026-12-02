@@ -50,11 +50,39 @@ impl GatewayTransport {
         api_key: impl Into<String>,
         timeout: Duration,
     ) -> Self {
+        Self::new(
+            base_url,
+            api_key,
+            timeout,
+            reqwest::redirect::Policy::default(),
+        )
+    }
+
+    pub(crate) fn with_timeout_without_redirects(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        timeout: Duration,
+    ) -> Self {
+        Self::new(
+            base_url,
+            api_key,
+            timeout,
+            reqwest::redirect::Policy::none(),
+        )
+    }
+
+    fn new(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        timeout: Duration,
+        redirects: reqwest::redirect::Policy,
+    ) -> Self {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             api_key: api_key.into(),
             inner: reqwest::Client::builder()
                 .timeout(timeout)
+                .redirect(redirects)
                 .build()
                 .expect("reqwest client configuration is valid"),
         }
