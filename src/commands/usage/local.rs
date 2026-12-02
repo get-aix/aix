@@ -1,3 +1,5 @@
+mod csv;
+
 use super::grouped::{self, GroupedUsage};
 use crate::cli::UsageGroupBy;
 use crate::usage_event::{LocalUsageEvent, UsageCompleteness, UsageOutcome};

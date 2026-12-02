@@ -353,6 +353,9 @@ pub enum AixError {
     #[error("`aix spend --export` cannot be used with --json")]
     SpendExportJsonConflict,
 
+    #[error("`aix usage --export` cannot be combined with --json")]
+    UsageExportConflict,
+
     #[error("invalid usage date range: {reason}")]
     InvalidUsageRange { reason: String },
 
@@ -507,6 +510,7 @@ impl AixError {
             | Self::SpendExportJsonConflict
             | Self::InvalidUsageRange { .. }
             | Self::UsageProfileConflict
+            | Self::UsageExportConflict
             | Self::ExecutableNotFound { .. } => 2,
             Self::SecretMissingEnvVar { .. }
             | Self::SecretFileRead { .. }

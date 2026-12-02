@@ -353,6 +353,10 @@ aix usage --all --group-by project --json
 # Explicitly attach a project label to a managed run
 aix run --tag project:my-app -- codex
 
+# CSV: daily rows by default, or a requested grouping
+aix usage work --since 7d --export csv
+aix usage --all --group-by project --export csv
+
 # Stable JSON envelope
 aix usage work --json
 ```
@@ -371,6 +375,12 @@ requires an existing matching managed-run record with one unambiguous
 hyphens. No paths or repository names are inferred. Missing attribution is shown
 as `(unattributed)` (JSON: `null`). The grouped view has the same coverage limits
 as the original report.
+
+`--export csv` writes only data and a header to stdout (diagnostics go to
+stderr). Missing numbers or labels are blank; the `attributed` column indicates
+whether a group label is known. Costs are not exported. A leading apostrophe
+protects formula-like labels in spreadsheet apps. CSV cannot be combined with
+`--json`.
 
 JSON output uses the shared envelope. `usage.data` contains the selected date
 range, local request/token metrics, daily and model/tool/protocol/run

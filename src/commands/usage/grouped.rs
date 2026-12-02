@@ -74,13 +74,23 @@ fn project_tag(tags: &[String]) -> Option<&str> {
 }
 
 impl GroupedUsage {
-    pub(super) fn print_human(&self) {
-        let dimension = match self.by {
+    pub(super) fn dimension(&self) -> &'static str {
+        match self.by {
             UsageGroupBy::Model => "model",
             UsageGroupBy::Tool => "tool",
             UsageGroupBy::Profile => "profile",
             UsageGroupBy::Project => "project",
-        };
+        }
+    }
+
+    pub(super) fn rows(&self) -> impl Iterator<Item = (Option<&str>, &LocalUsageMetrics)> {
+        self.rows
+            .iter()
+            .map(|row| (row.key.as_deref(), &row.metrics))
+    }
+
+    pub(super) fn print_human(&self) {
+        let dimension = self.dimension();
         println!("Grouped by {dimension}");
         if self.rows.is_empty() {
             println!("  (no events)");
