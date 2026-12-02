@@ -24,12 +24,16 @@ fast = "synthetic-model"
 }
 
 fn run(path: &std::path::Path, args: &[&str]) -> Command {
+    run_suite(path, "structured-output", args)
+}
+
+fn run_suite(path: &std::path::Path, suite: &str, args: &[&str]) -> Command {
     let mut command = Command::cargo_bin("aix").unwrap();
     command
         .env_remove("AIX_PROFILE")
         .arg("--config")
         .arg(path)
-        .args(["bench", "--suite", "structured-output", "--json"])
+        .args(["bench", "--suite", suite, "--json"])
         .args(args);
     command
 }
@@ -209,4 +213,123 @@ async fn missing_prices_fail_closed() {
         .unwrap()
         .iter()
         .all(|request| request.method == "GET"));
+}
+
+#[tokio::test]
+async fn streaming_uses_reported_output_tokens_and_hides_stream_contents() {
+    let server = MockServer::start().await;
+    catalog(&server).await;
+    let sse = concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"untrusted response text\"}}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"finish_reason\":\"stop\"}]}\n\n",
+        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":15,\"completion_tokens\":7}}\n\n",
+        "data: [DONE]\n\n",
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(header("Authorization", format!("Bearer {SECRET}")))
+        .and(header("Accept", "text/event-stream"))
+        .and(body_json(json!({
+            "model":"synthetic-model","max_completion_tokens":64,
+            "messages":[{"role":"user","content":"Count from 1 to 12, separated by commas. Output only the numbers."}],
+            "stream":true,"stream_options":{"include_usage":true}
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse, "text/event-stream"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let dir = TempDir::new().unwrap();
+    let path = config(&dir, &server.uri());
+    let data = report(&mut run_suite(
+        &path,
+        "streaming",
+        &[
+            "--models",
+            "fast",
+            "--execute",
+            "--max-estimated-usd",
+            "0.01",
+        ],
+    ));
+    let row = &data["samples"][0];
+    assert_eq!(data["suite"], "streaming");
+    assert_eq!(row["outcome"], "pass");
+    assert_eq!(row["reported_input_tokens"], 15);
+    assert_eq!(row["reported_output_tokens"], 7);
+    assert!(
+        row["streaming"]["time_to_first_text_ms"].as_u64().unwrap()
+            <= row["elapsed_ms"].as_u64().unwrap()
+    );
+    assert!(
+        row["streaming"]["reported_output_tokens_per_second"]
+            .as_f64()
+            .unwrap()
+            > 0.0
+    );
+    assert!(
+        (row["estimated_cost_from_reported_tokens_usd"]
+            .as_f64()
+            .unwrap()
+            - 0.000029)
+            .abs()
+            < 1e-10
+    );
+}
+
+#[tokio::test]
+async fn streaming_does_not_invent_usage_or_retry_unavailable_streams() {
+    let replies = [
+        (
+            ResponseTemplate::new(200).set_body_raw(
+                concat!(
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"1\"}}]}\n\n",
+                    "data: [DONE]\n\n"
+                ),
+                "text/event-stream"
+            ),
+            "pass", true,
+        ),
+        (
+            ResponseTemplate::new(400).set_body_string("untrusted response text"),
+            "stream_unavailable", false,
+        ),
+        (
+            ResponseTemplate::new(200).set_body_raw(
+                concat!("data: {\"choices\":[{\"delta\":{\"content\":\"1\"}}]}\n\n",
+                        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}\n\n"),
+                "text/event-stream"
+            ),
+            "stream_incomplete", false,
+        ),
+    ];
+    for (response, outcome, has_ttft) in replies {
+        let server = MockServer::start().await;
+        catalog(&server).await;
+        Mock::given(method("POST"))
+            .and(path("/v1/chat/completions"))
+            .respond_with(response)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let dir = TempDir::new().unwrap();
+        let path = config(&dir, &server.uri());
+        let data = report(&mut run_suite(
+            &path,
+            "streaming",
+            &[
+                "--models",
+                "fast",
+                "--execute",
+                "--max-estimated-usd",
+                "0.01",
+            ],
+        ));
+        let row = &data["samples"][0];
+        assert_eq!(row["outcome"], outcome);
+        assert_eq!(row["streaming"]["time_to_first_text_ms"].is_u64(), has_ttft);
+        assert!(row["streaming"]["reported_output_tokens_per_second"].is_null());
+        assert!(row["reported_output_tokens"].is_null());
+        assert!(row["estimated_cost_from_reported_tokens_usd"].is_null());
+    }
 }

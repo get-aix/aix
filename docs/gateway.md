@@ -530,6 +530,8 @@ returns up to ten ranked rows and the total matching count.
 aix --profile work bench --models fast,smart --suite latency --samples 3
 aix --profile work bench --models fast,smart --suite structured-output \
   --samples 2 --execute --max-estimated-usd 0.02 --json
+aix --profile work bench --models fast --suite streaming \
+  --execute --max-estimated-usd 0.02 --json
 ```
 
 The default is an offline plan. It does not resolve credentials or contact a
@@ -538,9 +540,16 @@ model (at most 15 sequential requests). Execution requires both `--execute`
 and an explicit estimate ceiling. It reads advertised prices and refuses
 inference if pricing is missing or the estimate exceeds the ceiling.
 
-Measurements are end-to-end response latency, not time to first token,
-throughput or model quality. Both suites use a fixed synthetic prompt and
-check only the expected short response. The benchmark does not read files or
+The latency and structured-output suites measure end-to-end response latency
+and check their expected short response. The streaming suite measures time
+until the first nonempty text delta (TTFT as visible to the client) and reports
+provider-reported output tokens per elapsed request second when available. That
+is an end-to-end rate, not pure decoding speed; provider counters can include
+non-visible output. If a valid stream omits usage, the output-token rate and
+cost are unavailable rather than guessed. If the gateway rejects streaming
+with usage or the stream ends before completion, the streaming metrics are
+unavailable and the request is not retried. No suite measures model quality.
+All suites use fixed synthetic prompts. The benchmark does not read files or
 stdin, execute model output, or store response content. Each request
 asks for at most 64 completion tokens. The preflight estimate uses 256 input
 tokens and that requested output cap, not tokenization or a provider-enforced

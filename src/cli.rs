@@ -638,6 +638,7 @@ fn parse_recommendation_cost(value: &str) -> Result<f64, String> {
 pub(crate) enum BenchSuite {
     Latency,
     StructuredOutput,
+    Streaming,
 }
 
 impl Command {
