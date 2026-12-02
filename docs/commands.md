@@ -21,6 +21,7 @@ positional argument; see [Global options](#global-options) for how a profile is 
 | `aix gate --policy NAME` | Check whether a run policy can execute right now | [Managed runs](runs.md#run-policies) |
 | `aix ask "..."` | Send a one-shot request to the gateway | [One-shot inference](inference.md) |
 | `aix cmd INSTRUCTION` | Suggest one shell command without executing it | [Command suggestions](shell-integration.md#command-suggestions) |
+| `aix fix TEXT` / `aix explain TEXT` | Analyze explicit text (or use `--stdin`) without running any suggested action | [Terminal excerpts](shell-integration.md#explain-or-diagnose-a-terminal-excerpt) |
 | `aix prompt NAME` / `aix prompt --list` | Run or list configured prompt presets | [Prompt presets](inference.md#reusable-prompt-presets) |
 | `aix models [PROFILE]` | List model IDs; `--detailed` adds limits, pricing, and reasoning efforts | [Model discovery](gateway.md#model-discovery) |
 | `aix recommend` | Rank models by explicit requirements and estimated cost | [Model recommendations](gateway.md#model-recommendations) |

@@ -397,6 +397,10 @@ pub enum Command {
         /// Describe the command you want (sent to the selected gateway)
         instruction: String,
     },
+    /// Diagnose explicitly provided terminal output; never execute a fix
+    Fix(ShellDiagnosticArgs),
+    /// Explain an explicitly provided command, message, or terminal excerpt
+    Explain(ShellDiagnosticArgs),
     /// Run a configured reusable prompt preset, or list available presets
     Prompt {
         /// Preset name
@@ -611,6 +615,8 @@ impl Command {
                 | Self::Usage { .. }
                 | Self::Ask { .. }
                 | Self::Cmd { .. }
+                | Self::Fix(_)
+                | Self::Explain(_)
                 | Self::Prompt { .. }
                 | Self::Runs { .. }
                 | Self::Auth {
@@ -652,6 +658,8 @@ impl Command {
             Self::Usage { .. } => "usage",
             Self::Ask { .. } => "ask",
             Self::Cmd { .. } => "cmd",
+            Self::Fix(_) => "fix",
+            Self::Explain(_) => "explain",
             Self::Prompt { .. } => "prompt",
             Self::Run { .. } => "run",
             Self::Runs {
@@ -683,6 +691,19 @@ pub enum AuthAction {
         /// Profile name (positional; overrides global --profile and AIX_PROFILE)
         profile: Option<String>,
     },
+}
+
+#[derive(Args)]
+pub struct ShellDiagnosticArgs {
+    /// Model name, alias, or raw model ID (defaults to the configured model)
+    #[arg(long)]
+    pub model: Option<String>,
+    /// Explicitly read up to 16 KiB of UTF-8 data from redirected stdin
+    #[arg(long)]
+    pub stdin: bool,
+    /// Explicit text to send to the selected gateway
+    #[arg(required_unless_present = "stdin", conflicts_with = "stdin")]
+    pub text: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
