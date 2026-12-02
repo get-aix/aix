@@ -32,3 +32,28 @@ ChatGPT subscription profiles report subscription quota as unavailable, without
 opening the auth store or contacting a subscription endpoint. No local usage
 or budget number is used to infer live counters, remaining allowance, or
 reset times. Use your account's official usage surface for those figures.
+
+## Local Codex login
+
+```bash
+aix quota --codex
+aix quota --codex --json
+```
+
+This opt-in mode uses the existing Codex login on the machine running aix
+(including its configured `CODEX_HOME`, if set). It does not load an aix config
+or select an aix profile (including via `AIX_PROFILE`), and cannot be combined
+with a profile argument, `--profile`, or `--all`. In particular, it does not
+report quotas for separate aix-managed ChatGPT sessions.
+
+It requires a trusted `codex` on PATH. aix starts `codex app-server --listen
+stdio://` and sends the documented `initialize`, `initialized`, and
+[`account/rateLimits/read`](https://learn.chatgpt.com/docs/app-server)
+messages. Codex may contact the account service using its existing login.
+aix does not open Codex's auth files, request login, run inference, consume
+reset credits, or store the response. It returns only the reported Codex
+primary and secondary usage percentages, window durations (minutes), and
+reset times (Unix seconds in JSON); missing or invalid fields are not
+estimated. The process is stopped after the response, timeout (at most
+15 seconds), or malformed/over-limit output. An unavailable report is not
+evidence of unlimited quota or of a limit having reset.

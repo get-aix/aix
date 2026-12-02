@@ -177,6 +177,12 @@ any key cap was reported, `unavailable` if none could be read, or
 `subscription` is currently `unavailable` for ChatGPT profiles and
 `unsupported` for API-key profiles. See [Quota](quota.md).
 
+`quota --codex` instead returns `source: "codex_app_server"`,
+`scope: "local_codex_login"`, `status`, optional `reason`, and `windows`.
+The nullable `windows.primary` and `windows.secondary` each contain
+`used_percent`, `window_duration_minutes`, and `resets_at_unix_seconds` when
+reported. This explicitly separate mode does not query aix profiles.
+
 ## Detailed models
 
 `aix models --detailed --json` keeps `models[].id` and `filter` and adds
