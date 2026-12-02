@@ -62,12 +62,16 @@ enum Outcome {
     },
 }
 
-fn estimate(entries: &[Snapshot], now: u64) -> Option<Outcome> {
+struct Series<'a> {
+    first: &'a Snapshot,
+    latest: &'a Snapshot,
+    window: KeyBudgetWindow,
+    samples: usize,
+}
+
+fn latest_series(entries: &[Snapshot]) -> Option<Series<'_>> {
     let latest = entries.last()?;
     let window = latest.key_budget_window?;
-    if latest.observed_at > now || now >= window.end || now - latest.observed_at > DAY {
-        return None;
-    }
 
     // Only the most recent contiguous series with the same known window
     // and cap is usable. Never step over unknown or changed metadata.
@@ -88,18 +92,36 @@ fn estimate(entries: &[Snapshot], now: u64) -> Option<Outcome> {
         }
         previous = entry;
     }
-    let span = latest.observed_at - previous.observed_at;
+    Some(Series {
+        first: previous,
+        latest,
+        window,
+        samples,
+    })
+}
+
+fn estimate(entries: &[Snapshot], now: u64) -> Option<Outcome> {
+    let Series {
+        first,
+        latest,
+        window,
+        samples,
+    } = latest_series(entries)?;
+    if latest.observed_at > now || now >= window.end || now - latest.observed_at > DAY {
+        return None;
+    }
+    let span = latest.observed_at - first.observed_at;
     if samples < MIN_SNAPSHOTS || span < DAY {
         return None;
     }
-    let rate = (latest.key_spent_usd - previous.key_spent_usd) / span as f64;
+    let rate = (latest.key_spent_usd - first.key_spent_usd) / span as f64;
     let estimated_at_reset_usd =
         latest.key_spent_usd + rate * (window.end - latest.observed_at) as f64;
     if !estimated_at_reset_usd.is_finite() {
         return None;
     }
     Some(Outcome::Estimated {
-        observed_from: format_unix(previous.observed_at)?,
+        observed_from: format_unix(first.observed_at)?,
         observed_until: format_unix(latest.observed_at)?,
         resets_at: format_unix(window.end)?,
         samples,
@@ -160,6 +182,94 @@ pub(super) fn run(
                 if reason == "need_recent_consistent_key_window" {
                     println!("Record at least three live observations spanning 24 hours within one known key-budget window.");
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct ComparisonReport {
+    profile: ProfileData,
+    #[serde(flatten)]
+    outcome: Comparison,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum Comparison {
+    Observed {
+        observed_from: String,
+        observed_until: String,
+        first_key_spent_usd: f64,
+        last_key_spent_usd: f64,
+        observed_increase_usd: f64,
+        samples: usize,
+    },
+    InsufficientData {
+        reason: &'static str,
+    },
+}
+
+fn compare_observations(entries: &[Snapshot], now: u64) -> Option<Comparison> {
+    let Series {
+        first,
+        latest,
+        samples,
+        ..
+    } = latest_series(entries)?;
+    if samples < 2 || latest.observed_at > now {
+        return None;
+    }
+    Some(Comparison::Observed {
+        observed_from: format_unix(first.observed_at)?,
+        observed_until: format_unix(latest.observed_at)?,
+        first_key_spent_usd: first.key_spent_usd,
+        last_key_spent_usd: latest.key_spent_usd,
+        observed_increase_usd: latest.key_spent_usd - first.key_spent_usd,
+        samples,
+    })
+}
+
+pub(super) fn compare(
+    cache: &Cache,
+    base_url: &str,
+    api_key: &str,
+    profile: ProfileData,
+    json: bool,
+) -> Result<()> {
+    let outcome = match cache.read_spend_history(base_url, api_key) {
+        Ok(Some(entries)) => {
+            compare_observations(&entries, now_secs()).unwrap_or(Comparison::InsufficientData {
+                reason: "need_two_consistent_key_window_observations",
+            })
+        }
+        Ok(None) => Comparison::InsufficientData {
+            reason: "cache_disabled",
+        },
+        Err(_) => Comparison::InsufficientData {
+            reason: "local_history_unavailable",
+        },
+    };
+    if json {
+        output::print_json("spend", ComparisonReport { profile, outcome })?;
+    } else {
+        println!("Observed key-spend comparison · {}", profile.name);
+        match outcome {
+            Comparison::Observed {
+                observed_from,
+                observed_until,
+                first_key_spent_usd,
+                last_key_spent_usd,
+                observed_increase_usd,
+                samples,
+            } => {
+                println!("Observations   {samples} · {observed_from} to {observed_until}");
+                println!("Key counter    ${first_key_spent_usd:.2} → ${last_key_spent_usd:.2}");
+                println!("Difference     +${observed_increase_usd:.2} between observations; not a billing total");
+            }
+            Comparison::InsufficientData { reason } => {
+                println!("Insufficient data for comparison ({reason}).");
             }
         }
     }
@@ -229,6 +339,19 @@ mod tests {
         series[0].key_budget_window = Some(WINDOW);
         series[1].key_budget_window = None;
         assert!(estimate(&series, NOW).is_none());
+    }
+
+    #[test]
+    fn comparison_never_crosses_a_window_or_a_counter_decrease() {
+        let mut series = consistent();
+        assert!(compare_observations(&series, NOW).is_some());
+        // The middle observation is from another scope, so neither the
+        // earlier nor the middle point can be used as the start of the series.
+        series[1].key_budget_window.as_mut().unwrap().end -= DAY;
+        assert!(compare_observations(&series, NOW).is_none());
+        series[1].key_budget_window = Some(WINDOW);
+        series[1].key_spent_usd = 99.0;
+        assert!(compare_observations(&series, NOW).is_none());
     }
 
     #[test]

@@ -55,6 +55,12 @@ sample count, the last key spend and key budget, and a linear estimate
 (`estimated_at_reset_usd`, `estimated_over_budget`). An unavailable estimate
 contains a machine-readable `reason`, not a fabricated price or limit.
 
+With `aix spend --compare --json`, `data.status` is `observed` or
+`insufficient_data`. An observed result includes `observed_from`,
+`observed_until`, `first_key_spent_usd`, `last_key_spent_usd`,
+`observed_increase_usd` and `samples`. The increase is a difference between
+observed cumulative counters within one known key-budget series, not a bill.
+
 ## Budget fields
 
 `spend.data` keeps its original `{ "spend": 41.53, "max_budget": 100.0 }`

@@ -15,14 +15,19 @@ mod forecast;
 mod history;
 pub(crate) mod report;
 
+pub(crate) enum Mode {
+    Current { record: bool, policy: CachePolicy },
+    History { window_secs: u64 },
+    Csv { window_secs: u64 },
+    Forecast,
+    Compare,
+}
+
 pub async fn run(
     options: GatewayRequestOptions,
     config_path: Option<PathBuf>,
     json: bool,
-    policy: CachePolicy,
-    history_secs: Option<u64>,
-    record: bool,
-    forecast: bool,
+    mode: Mode,
 ) -> Result<()> {
     let GatewayRequestOptions { selection, timeout } = options;
     let path = config::find_config_path(config_path.as_deref())?.ok_or(AixError::NoConfigFile)?;
@@ -50,32 +55,33 @@ pub async fn run(
     let base_url = base_url.expose_secret();
     let api_key = api_key.expose_secret();
     let cache = Cache::from_config(&cfg.cache);
-    if let Some(window_secs) = history_secs {
-        return history::run(
-            &cache,
-            base_url,
-            api_key,
-            ProfileData {
-                name: profile_name,
-                label,
-            },
-            json,
-            window_secs,
-        );
-    }
-
-    if forecast {
-        return forecast::run(
-            &cache,
-            base_url,
-            api_key,
-            ProfileData {
-                name: profile_name,
-                label,
-            },
-            json,
-        );
-    }
+    let profile = ProfileData {
+        name: profile_name,
+        label,
+    };
+    let (policy, record) = match mode {
+        Mode::Current { policy, record } => (policy, record),
+        Mode::History { window_secs } => {
+            let format = if json {
+                history::Format::Json
+            } else {
+                history::Format::Human
+            };
+            return history::run(&cache, base_url, api_key, profile, format, window_secs);
+        }
+        Mode::Csv { window_secs } => {
+            return history::run(
+                &cache,
+                base_url,
+                api_key,
+                profile,
+                history::Format::Csv,
+                window_secs,
+            );
+        }
+        Mode::Forecast => return forecast::run(&cache, base_url, api_key, profile, json),
+        Mode::Compare => return forecast::compare(&cache, base_url, api_key, profile, json),
+    };
 
     // A gateway without the native budget endpoint is a capability gap, not a
     // failure: report it instead of failing scripts that scan spend across
@@ -98,10 +104,7 @@ pub async fn run(
                 SpendJson {
                     summary: None,
                     details: SpendData::unavailable(SpendAvailability::Unsupported),
-                    profile: ProfileData {
-                        name: profile_name,
-                        label,
-                    },
+                    profile,
                     key_fingerprint,
                     gateway,
                 },
@@ -132,10 +135,7 @@ pub async fn run(
             SpendJson {
                 summary: Some(summary),
                 details: SpendData::available(&lookup),
-                profile: ProfileData {
-                    name: profile_name,
-                    label,
-                },
+                profile,
                 key_fingerprint,
                 gateway,
             },

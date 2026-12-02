@@ -350,6 +350,9 @@ pub enum AixError {
     #[error("`aix usage --all` cannot be combined with a positional profile or --profile")]
     UsageProfileConflict,
 
+    #[error("`aix spend --export` cannot be used with --json")]
+    SpendExportJsonConflict,
+
     #[error("invalid usage date range: {reason}")]
     InvalidUsageRange { reason: String },
 
@@ -501,6 +504,7 @@ impl AixError {
             | Self::ShellExtraArgs
             | Self::JsonUnsupportedCommand
             | Self::StatusAllProfileConflict
+            | Self::SpendExportJsonConflict
             | Self::InvalidUsageRange { .. }
             | Self::UsageProfileConflict
             | Self::ExecutableNotFound { .. } => 2,

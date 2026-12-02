@@ -113,6 +113,11 @@ pub enum ErrorFormat {
     Json,
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum SpendExportFormat {
+    Csv,
+}
+
 #[derive(Subcommand)]
 pub enum Command {
     /// Print shell code that installs the aix shell wrapper
@@ -212,6 +217,12 @@ pub enum Command {
         /// Estimate key spend at the gateway's next reset from locally recorded observations
         #[arg(long, conflicts_with_all = ["history", "record", "no_cache", "max_age"])]
         forecast: bool,
+        /// Compare the endpoints of the latest continuous recorded key-budget series
+        #[arg(long, conflicts_with_all = ["history", "record", "forecast", "export", "no_cache", "max_age"])]
+        compare: bool,
+        /// Export local snapshots on stdout (defaults to the most recent 7d)
+        #[arg(long, value_enum, conflicts_with_all = ["record", "forecast", "compare", "no_cache", "max_age", "json"])]
+        export: Option<SpendExportFormat>,
         /// Always fetch fresh data, bypassing the cache (result is still cached)
         #[arg(long, visible_alias = "refresh", conflicts_with = "max_age")]
         no_cache: bool,

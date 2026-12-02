@@ -153,19 +153,34 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             history,
             record,
             forecast,
+            compare,
+            export,
             no_cache,
             max_age,
         } => {
-            crate::commands::spend::run(
-                request_options_for(profile),
-                config_path,
-                json,
-                CachePolicy::from_flags(no_cache, max_age),
-                history,
-                record,
-                forecast,
-            )
-            .await
+            use crate::commands::spend::Mode;
+
+            let mode = if export.is_some() {
+                if json {
+                    // Clap propagates global flags after validating the subcommand.
+                    return Err(crate::error::AixError::SpendExportJsonConflict.into());
+                }
+                Mode::Csv {
+                    window_secs: history.unwrap_or(7 * 86_400),
+                }
+            } else if let Some(window_secs) = history {
+                Mode::History { window_secs }
+            } else if forecast {
+                Mode::Forecast
+            } else if compare {
+                Mode::Compare
+            } else {
+                Mode::Current {
+                    record,
+                    policy: CachePolicy::from_flags(no_cache, max_age),
+                }
+            };
+            crate::commands::spend::run(request_options_for(profile), config_path, json, mode).await
         }
         Command::Status {
             profile,
