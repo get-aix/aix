@@ -362,6 +362,9 @@ pub enum Command {
         /// Allow trying the route's explicitly configured fallback profiles
         #[arg(long)]
         allow_fallback: bool,
+        /// Emit a managed-launch argument vector for the configured tool (requires --profile and --json)
+        #[arg(long, value_name = "TOOL", conflicts_with = "allow_fallback")]
+        emit: Option<String>,
         /// Fetch fresh catalog and budget metadata
         #[arg(long)]
         refresh: bool,

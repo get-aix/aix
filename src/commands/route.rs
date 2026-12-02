@@ -1,12 +1,12 @@
 use crate::cache::Cache;
 use crate::commands::models::lookup_catalog;
 use crate::commands::spend::report::{lookup_budget, CachePolicy};
-use crate::config::{self, Config, Route};
+use crate::config::{self, Config, Route, RouteLaunch};
 use crate::error::AixError;
 use crate::output;
 use color_eyre::Result;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Serialize)]
@@ -15,6 +15,8 @@ struct RouteReport<'a> {
     fallback_enabled: bool,
     selected: Option<Selection<'a>>,
     profiles: Vec<ProfileDecision<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    managed_argv: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -61,15 +63,29 @@ impl Outcome {
     }
 }
 
-pub(crate) async fn run(
-    config_path: Option<PathBuf>,
-    explicit_profile: Option<String>,
-    json: bool,
-    name: &str,
-    allow_fallback: bool,
-    policy: CachePolicy,
-    timeout: Duration,
-) -> Result<()> {
+pub(crate) struct RouteOptions {
+    pub config_path: Option<PathBuf>,
+    pub explicit_profile: Option<String>,
+    pub json: bool,
+    pub name: String,
+    pub allow_fallback: bool,
+    pub emit: Option<String>,
+    pub policy: CachePolicy,
+    pub timeout: Duration,
+}
+
+pub(crate) async fn run(options: RouteOptions) -> Result<()> {
+    let RouteOptions {
+        config_path,
+        explicit_profile,
+        json,
+        name,
+        allow_fallback,
+        emit,
+        policy,
+        timeout,
+    } = options;
+    let name = name.as_str();
     let path = config::find_config_path(config_path.as_deref())?.ok_or(AixError::NoConfigFile)?;
     let cfg = config::load(&path)?;
     config::validate_for_route(&cfg)?;
@@ -88,6 +104,10 @@ pub(crate) async fn run(
             .into());
         }
     }
+    let launch = emit
+        .as_deref()
+        .map(|tool| launch_binding(&cfg, route, tool, explicit_profile.as_deref(), json))
+        .transpose()?;
     config::load_env_files(&cfg)?;
 
     let mut report = RouteReport {
@@ -97,6 +117,7 @@ pub(crate) async fn run(
         fallback_enabled: allow_fallback && explicit_profile.is_none(),
         selected: None,
         profiles: Vec::new(),
+        managed_argv: None,
     };
     let cache = Cache::from_config(&cfg.cache);
     for (index, profile) in route.profiles.iter().enumerate() {
@@ -121,6 +142,12 @@ pub(crate) async fn run(
         report.profiles.push(ProfileDecision { profile, outcome });
     }
 
+    if let Some(launch) = launch {
+        let selection = report.selected.as_ref().ok_or_else(|| {
+            unavailable("the explicitly requested profile did not pass route checks; preview without --emit for details")
+        })?;
+        report.managed_argv = Some(managed_argv(&path, &cfg, route, launch, selection)?);
+    }
     if json {
         return output::print_json("route", report);
     }
@@ -133,6 +160,81 @@ pub(crate) async fn run(
         None => println!("No eligible profile. No tool was launched."),
     }
     Ok(())
+}
+
+fn unavailable(reason: &'static str) -> AixError {
+    AixError::RouteLaunchUnavailable { reason }
+}
+
+fn launch_binding<'a>(
+    cfg: &Config,
+    route: &'a Route,
+    tool: &str,
+    profile: Option<&str>,
+    json: bool,
+) -> Result<&'a RouteLaunch, AixError> {
+    let profile = profile.ok_or_else(|| unavailable("--emit requires an explicit --profile"))?;
+    if !json {
+        return Err(unavailable("--emit requires --json"));
+    }
+    let launch = route
+        .launch
+        .as_ref()
+        .filter(|launch| launch.tool == tool)
+        .ok_or_else(|| unavailable("tool is not explicitly enabled for this route"))?;
+    let policy = &cfg.run_policies[&launch.policy];
+    if policy
+        .profile
+        .as_deref()
+        .is_some_and(|allowed| allowed != profile)
+    {
+        return Err(unavailable("the managed policy binds a different profile"));
+    }
+    Ok(launch)
+}
+
+fn managed_argv(
+    path: &Path,
+    cfg: &Config,
+    route: &Route,
+    launch: &RouteLaunch,
+    selected: &Selection<'_>,
+) -> Result<Vec<String>> {
+    let profile = &cfg.profiles[selected.profile];
+    let model_arg = route.model.as_deref().unwrap_or(&selected.model);
+    // A configured default is a raw ID; do not emit it if an identically
+    // named alias would send managed run to another model.
+    if config::resolve_model(Some(model_arg), cfg, profile)? != selected.model {
+        return Err(unavailable("the selected model is shadowed by a local alias").into());
+    }
+    let policy = &cfg.run_policies[&launch.policy];
+    crate::commands::launch::resolve_allowed_models(
+        policy.allowed_models.as_ref(),
+        vec![selected.model.clone()],
+        cfg,
+        profile,
+    )
+    .map_err(|_| unavailable("the managed policy does not allow the selected model"))?;
+    let absolute_path = if path.is_absolute() {
+        path.to_owned()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    let config_arg = absolute_path
+        .into_os_string()
+        .into_string()
+        .map_err(|_| unavailable("the config path cannot be represented as UTF-8 argument data"))?;
+    Ok(vec![
+        "aix".into(),
+        "--config".into(),
+        config_arg,
+        format!("--profile={}", selected.profile),
+        "run".into(),
+        format!("--policy={}", launch.policy),
+        format!("--allow-model={model_arg}"),
+        "--".into(),
+        launch.tool.clone(),
+    ])
 }
 
 async fn check_profile(

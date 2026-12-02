@@ -9,6 +9,9 @@ pub enum AixError {
     #[error("explicit profile {profile:?} is not allowed by route {name:?}")]
     RouteProfileNotAllowed { name: String, profile: String },
 
+    #[error("route launch unavailable: {reason}")]
+    RouteLaunchUnavailable { reason: &'static str },
+
     #[allow(dead_code)]
     #[error("not yet implemented: {0}")]
     NotImplemented(&'static str),
@@ -546,6 +549,7 @@ impl AixError {
             | Self::InvalidRoute { .. }
             | Self::RouteNotFound { .. }
             | Self::RouteProfileNotAllowed { .. }
+            | Self::RouteLaunchUnavailable { .. }
             | Self::NoProfile
             | Self::DuplicateLabel { .. }
             | Self::NoProfilesConfigured
@@ -658,6 +662,7 @@ impl AixError {
             Self::RouteNotFound { .. } => "route_not_found",
             Self::InvalidRoute { .. } => "invalid_route",
             Self::RouteProfileNotAllowed { .. } => "route_profile_not_allowed",
+            Self::RouteLaunchUnavailable { .. } => "route_launch_unavailable",
             Self::NoProfile | Self::NoInteractiveTerminal => "no_profile_selected",
             Self::SelectionCancelled => "selection_cancelled",
             Self::ChatGptAuthUnsupported
