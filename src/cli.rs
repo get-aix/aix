@@ -226,7 +226,11 @@ pub enum Command {
     /// Show current key spend and budget information from the gateway
     Spend {
         /// Profile name (positional; overrides the global --profile flag)
+        #[arg(id = "spend_profile", value_name = "PROFILE")]
         profile: Option<String>,
+        /// Show key-scoped spend across configured API-key profiles without summing budgets
+        #[arg(long, conflicts_with_all = ["spend_profile", "profile", "history", "record", "forecast", "compare", "export", "watch", "publish_segment"])]
+        all: bool,
         /// Show locally observed key-spend snapshots within a window (for example 7d)
         #[arg(long, value_name = "DURATION", value_parser = parse_spend_history_window, conflicts_with_all = ["no_cache", "max_age"])]
         history: Option<u64>,

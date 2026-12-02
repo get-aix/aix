@@ -422,6 +422,9 @@ pub enum AixError {
     #[error("`aix quota --all` cannot be combined with `--profile`")]
     QuotaAllProfileConflict,
 
+    #[error("`aix spend --all` cannot be combined with --profile")]
+    SpendAllProfileConflict,
+
     #[error("quota --codex reads the local Codex login and cannot be combined with --profile")]
     QuotaCodexProfileConflict,
 
@@ -626,6 +629,7 @@ impl AixError {
             | Self::ClaudeStatuslineProfileConflict
             | Self::InvalidAntigravityStatusline
             | Self::AntigravityStatuslineProfileConflict
+            | Self::SpendAllProfileConflict
             | Self::InvalidUsageRange { .. }
             | Self::UsageProfileConflict
             | Self::UsageExportConflict

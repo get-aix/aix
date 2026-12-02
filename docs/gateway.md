@@ -157,6 +157,24 @@ options. In JSON, each completed snapshot emits one compact envelope with
 `data.sample` (1-based) and UTC `data.observed_at` alongside the usual budget
 fields. One-shot spend output is unchanged.
 
+### Spend across profiles
+
+```bash
+aix spend --all
+aix spend --all --refresh --json
+```
+
+`--all` reports key-scoped spend across configured API-key profiles, including
+an explicitly available key budget and remaining amount. Project, organization,
+and subscription spending are not included. It queries each configured
+endpoint/key combination once; extra profiles for that combination are listed
+as aliases of the alphabetically first profile. No combined total is reported:
+different keys can still share billing or project limits. Unsupported and
+failed profiles are isolated; JSON marks them with a stable `status` and
+`code`. No endpoint, credential, or upstream error body is included. This
+view does not record history and cannot be combined with watch, forecast,
+comparison, export, or single-profile prompt-budget publication.
+
 ### Spend history
 
 ```bash

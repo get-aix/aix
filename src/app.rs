@@ -153,6 +153,7 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
         }
         Command::Spend {
             profile,
+            all,
             history,
             record,
             forecast,
@@ -165,6 +166,10 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             no_cache,
             max_age,
         } => {
+            if all && explicit_global_profile.is_some() {
+                return Err(crate::error::AixError::SpendAllProfileConflict.into());
+            }
+
             use crate::commands::spend::Mode;
 
             let mode = if export.is_some() {
@@ -188,6 +193,7 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
                 })
             } else {
                 Mode::Current {
+                    all,
                     record,
                     publish_segment,
                     policy: CachePolicy::from_flags(no_cache || publish_segment, max_age),

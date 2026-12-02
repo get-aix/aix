@@ -11,6 +11,7 @@ use report::{lookup_budget, CachePolicy, SpendAvailability, SpendData};
 use serde::Serialize;
 use std::path::PathBuf;
 
+mod all;
 mod forecast;
 mod history;
 pub(crate) mod report;
@@ -20,6 +21,7 @@ pub(crate) use watch::WatchOptions;
 
 pub(crate) enum Mode {
     Current {
+        all: bool,
         record: bool,
         publish_segment: bool,
         policy: CachePolicy,
@@ -65,6 +67,12 @@ pub async fn run(
     )?;
     config::validate(&cfg)?;
     config::load_env_files(&cfg)?;
+    if let Mode::Current {
+        all: true, policy, ..
+    } = mode
+    {
+        return all::run(cfg, json, policy, timeout).await;
+    }
 
     let profile_name = resolve_profile(selection, &cfg)?;
     let profile = cfg
