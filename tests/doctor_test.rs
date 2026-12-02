@@ -707,3 +707,119 @@ api_key = {{ command = "touch '{}'" }}
     assert_eq!(json_report(&output)["data"]["config_status"], "parsed");
     assert!(!marker.exists());
 }
+
+#[tokio::test]
+async fn doctor_all_checks_profiles_independently_and_redacts_failures() {
+    let mock = MockServer::start().await;
+    mount_healthy_gateway(&mock, true).await;
+    let broken_key = "private-broken-key";
+    for route in ["/v1/models", "/v1/key/info"] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(header("Authorization", format!("Bearer {broken_key}")))
+            .respond_with(ResponseTemplate::new(401).set_body_string("raw-remote-error"))
+            .expect(1)
+            .mount(&mock)
+            .await;
+    }
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let cache_path = cache_dir.path().join("not-created");
+    let config = write_config(
+        &dir,
+        &format!(
+            r#"
+default_profile = "unrelated-missing-default"
+
+[endpoint]
+base_url = "{}"
+
+[profiles.healthy]
+api_key = "{API_KEY}"
+
+[profiles.broken]
+label = {{ env = "AIX_DOCTOR_ALL_PRIVATE_LABEL" }}
+api_key = "{broken_key}"
+
+[profiles.missing]
+api_key = {{ env = "AIX_DOCTOR_ALL_MISSING_CREDENTIAL" }}
+
+[profiles.subscription]
+auth = {{ type = "chatgpt" }}
+"#,
+            mock.uri()
+        ),
+    );
+
+    let output = invoke_with_env(
+        &config,
+        &["doctor", "--all", "--json"],
+        &cache_path,
+        &[("AIX_PROFILE", "ignored-profile-environment")],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for secret in [
+        API_KEY,
+        broken_key,
+        "raw-remote-error",
+        &mock.uri(),
+        config.to_str().unwrap(),
+        "AIX_DOCTOR_ALL_PRIVATE_LABEL",
+        "AIX_DOCTOR_ALL_MISSING_CREDENTIAL",
+        "ignored-profile-environment",
+        "unrelated-missing-default",
+    ] {
+        assert!(!stdout.contains(secret), "leaked {secret}: {stdout}");
+    }
+    let report = json_report(&output);
+    assert_eq!(report["command"], "doctor");
+    let rows = report["data"]["profiles"].as_array().unwrap();
+    let names: Vec<_> = rows
+        .iter()
+        .map(|row| row["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["broken", "healthy", "missing", "subscription"]);
+    assert_eq!(rows[0]["status"], "failed");
+    assert_eq!(rows[0]["checks"][2]["name"], "gateway_auth");
+    assert_eq!(rows[0]["checks"][2]["status"], "fail");
+    assert_eq!(rows[1]["status"], "passed");
+    assert_eq!(rows[2]["status"], "failed");
+    assert_eq!(rows[2]["checks"][0]["name"], "api_key");
+    assert_eq!(rows[2]["checks"][0]["status"], "fail");
+    assert_eq!(rows[3]["status"], "unsupported");
+    mock.verify().await;
+    assert!(!cache_path.exists());
+}
+
+#[test]
+fn doctor_all_fails_safely_if_configuration_cannot_be_loaded() {
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config = write_config(&dir, "private-malformed-config-line");
+    let output = invoke(&config, &["doctor", "--all", "--json"], cache_dir.path());
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("private-"));
+    let report = json_report(&output);
+    assert_eq!(report["data"]["profiles"], json!([]));
+    assert_eq!(report["data"]["config_checks"][1]["status"], "fail");
+}
+
+#[test]
+fn doctor_all_rejects_profile_and_tool_specific_modes() {
+    for args in [
+        vec!["doctor", "work", "--all"],
+        vec!["doctor", "--profile", "work", "--all"],
+        vec!["--profile", "work", "doctor", "--all"],
+        vec!["doctor", "--all", "--tool", "codex"],
+        vec!["doctor", "--all", "--report"],
+    ] {
+        Command::cargo_bin("aix")
+            .unwrap()
+            .args(args)
+            .assert()
+            .code(2);
+    }
+}

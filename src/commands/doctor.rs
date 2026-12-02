@@ -1,18 +1,21 @@
+mod all;
 mod failure;
 mod report;
 mod support;
 mod tool;
 
+pub(crate) use all::run as diagnose_all;
 pub(crate) use support::run as support_report;
 
 use self::failure::{budget_failure, gateway_failure, safe_load_failure, safe_validation_failure};
 use self::report::{print_human, DoctorOutput, DoctorReport};
 use crate::cache::Cache;
 use crate::commands::GatewayRequestOptions;
-use crate::config::{self, CacheConfig, Config};
+use crate::config::{self, CacheConfig, Config, Profile};
 use crate::error::{AixError, DoctorFailureCategory};
 use crate::gateway::{BudgetClient, OpenAiClient};
 use crate::output;
+use crate::secrets::SecretString;
 use color_eyre::Result;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -183,7 +186,45 @@ async fn diagnose(
         );
     }
 
-    let (api_key, base_url) = match (selected_profile, config.as_ref(), env_files_loaded) {
+    let (api_key, base_url) = check_sources(
+        &mut report,
+        selected_profile,
+        config.as_ref(),
+        env_files_loaded,
+    );
+    check_gateway(&mut report, api_key.as_ref(), base_url.as_ref(), timeout).await;
+
+    let default_cache_config = CacheConfig::default();
+    let cache_config = config
+        .as_ref()
+        .map(|cfg| &cfg.cache)
+        .unwrap_or(&default_cache_config);
+    if Cache::from_config(cache_config).check_writable().is_ok() {
+        report.pass(
+            "cache_directory",
+            "cache directory is accessible and writable",
+            None,
+        );
+    } else {
+        report.fail(
+            "cache_directory",
+            "cache directory could not be created or written",
+            "check permissions for AIX_CACHE_DIR or the platform cache directory",
+            None,
+            DoctorFailureCategory::Internal,
+        );
+    }
+
+    Ok(report)
+}
+
+fn check_sources(
+    report: &mut DoctorReport,
+    selected_profile: Option<&Profile>,
+    config: Option<&Config>,
+    env_files_loaded: bool,
+) -> (Option<SecretString>, Option<SecretString>) {
+    match (selected_profile, config, env_files_loaded) {
         (Some(profile), Some(cfg), true) => {
             let api_key = match profile.resolve_api_key() {
                 Ok(value) if !value.expose_secret().trim().is_empty() => {
@@ -264,9 +305,16 @@ async fn diagnose(
             report.skipped("base_url", "profile selection did not pass");
             (None, None)
         }
-    };
+    }
+}
 
-    match (&api_key, &base_url) {
+async fn check_gateway(
+    report: &mut DoctorReport,
+    api_key: Option<&SecretString>,
+    base_url: Option<&SecretString>,
+    timeout: Duration,
+) {
+    match (api_key, base_url) {
         (Some(api_key), Some(base_url)) => {
             let client = OpenAiClient::with_timeout(
                 base_url.expose_secret(),
@@ -334,8 +382,8 @@ async fn diagnose(
         }
     }
 
-    match (config.as_ref(), &api_key, &base_url) {
-        (Some(_), Some(api_key), Some(base_url)) if config_is_valid && env_files_loaded => {
+    match (api_key, base_url) {
+        (Some(api_key), Some(base_url)) => {
             let started = Instant::now();
             let result = BudgetClient::with_timeout(
                 base_url.expose_secret(),
@@ -368,29 +416,6 @@ async fn diagnose(
             "a valid config, API key, and base URL are required",
         ),
     }
-
-    let default_cache_config = CacheConfig::default();
-    let cache_config = config
-        .as_ref()
-        .map(|cfg| &cfg.cache)
-        .unwrap_or(&default_cache_config);
-    if Cache::from_config(cache_config).check_writable().is_ok() {
-        report.pass(
-            "cache_directory",
-            "cache directory is accessible and writable",
-            None,
-        );
-    } else {
-        report.fail(
-            "cache_directory",
-            "cache directory could not be created or written",
-            "check permissions for AIX_CACHE_DIR or the platform cache directory",
-            None,
-            DoctorFailureCategory::Internal,
-        );
-    }
-
-    Ok(report)
 }
 
 fn resolve_profile_without_picker(profile: Option<String>, config: &Config) -> Option<String> {

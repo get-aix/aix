@@ -310,6 +310,26 @@ Checks that do not require the network have `duration_ms: null`; network checks 
 
 Neither mode prints API keys, resolved secret-backed URLs, secret-file contents, secret-command stdout, or raw upstream error bodies.
 
+### Checking all profiles
+
+`aix doctor --all` checks configured API-key profiles independently, running
+up to eight at once and reporting each profile by name. It resolves configured
+key and endpoint sources, and makes the same read-only model and budget
+requests as ordinary doctor; it does not run inference, open a picker, or
+probe cache writability. ChatGPT profiles are marked unsupported. Secrets,
+raw gateway errors, and resolved URLs or paths are not printed.
+
+An invalid default selector or a failing profile does not prevent other
+profiles from being checked. Aix must still be able to parse the shared
+config and load its environment files. This is a health scan, not full
+config validation. It cannot be combined with a specific profile,
+`--tool`, or `--report`; an environment profile override is ignored.
+
+A completed scan exits zero and writes the report to stdout even when
+individual profiles fail. Inspect the row statuses in that report. A
+shared configuration loading failure produces a report on stderr and
+exits with the config error code.
+
 ### Support reports
 
 Use `aix doctor --report` (or add `--json`) when you need diagnostics you can
