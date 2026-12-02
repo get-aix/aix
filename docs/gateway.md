@@ -581,3 +581,35 @@ catalog access cannot pass this preview. It does not check subscription quotas,
 send prompts, persist a profile switch, or launch any tool. In JSON, a preview
 with no match has `selected: null`; `profiles` records why each candidate was
 skipped or selected. The Home Manager module does not yet generate this block.
+
+### Prepare a managed launch
+
+To integrate route validation with a script, opt in to one configured
+local-gateway tool and a named [managed run policy](runs.md#run-policies):
+
+```toml
+[routes.coding]
+profiles = ["work", "work-backup"]
+model = "smart"
+min_remaining_usd = 5
+launch = { tool = "codex", policy = "coding" }
+```
+
+```bash
+aix --profile work route coding --emit codex --json
+```
+
+This checks only the explicitly selected, allowlisted profile. Fallback is
+incompatible with `--emit`. No tool is started by `route`: on success
+`data.managed_argv` is an argument vector for `aix run`, with the config
+path, profile, policy, selected model selector and exactly the configured
+tool pinned. Pass the array directly to a process-spawning API if you want to
+launch it; do not join it into shell text. Policy profile mismatches and models
+outside its allowlist fail closed.
+
+The resulting managed run enforces the named policy and single model on AIX's
+local gateway, with no route retry. It does not sandbox a tool: allowlist only
+tools and tool configurations you trust to use that gateway. Managed run
+re-resolves the selected profile from the configuration at execution time;
+regenerate the vector after changing the config or its secret sources. A
+preview's budget check is not a reservation or a provider billing cap.

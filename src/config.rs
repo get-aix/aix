@@ -364,6 +364,14 @@ pub struct Route {
     pub profiles: Vec<String>,
     pub model: Option<String>,
     pub min_remaining_usd: Option<f64>,
+    pub launch: Option<RouteLaunch>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteLaunch {
+    pub tool: String,
+    pub policy: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -620,6 +628,20 @@ fn validate_with_labels(config: &Config, resolve_labels: bool) -> Result<(), Aix
             .is_some_and(|amount| !amount.is_finite() || amount < 0.0)
         {
             return Err(invalid("the minimum budget must be finite and nonnegative"));
+        }
+        if let Some(launch) = &route.launch {
+            if !config
+                .tools
+                .get(&launch.tool)
+                .is_some_and(|tool| tool.local_gateway)
+            {
+                return Err(invalid(
+                    "launch.tool must name a configured local-gateway tool",
+                ));
+            }
+            if !config.run_policies.contains_key(&launch.policy) {
+                return Err(invalid("launch.policy must name a configured run policy"));
+            }
         }
     }
 
