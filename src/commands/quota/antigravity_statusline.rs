@@ -78,6 +78,12 @@ impl Bucket {
             print!(" (reset {reset})");
         }
         println!();
+        if output::human::enabled() && self.status == "reported" {
+            if let Some(fraction) = self.remaining_fraction {
+                let used = (1.0 - fraction) * 100.0;
+                println!("{}", super::snapshot_bar(used, &format!("{used:.1}% used")));
+            }
+        }
     }
 }
 

@@ -124,6 +124,10 @@ pub async fn run(
     let report = collect_report(&cfg, &names, timeout).await;
     if json {
         output::print_json("quota", report)
+    } else if all && output::human::enabled() {
+        println!("{}", all_table(&report));
+        println!("Configured API-key caps only; live use, remaining allowance and reset are unavailable.");
+        Ok(())
     } else {
         Ok(print_report(&mut io::stdout().lock(), &report)?)
     }
@@ -278,4 +282,42 @@ fn print_report(out: &mut impl Write, report: &QuotaReport) -> io::Result<()> {
 
 fn per_minute(limit: Option<u64>) -> String {
     limit.map_or_else(|| "unavailable".into(), |limit| format!("{limit}/min"))
+}
+
+fn all_table(report: &QuotaReport) -> String {
+    let rows = report
+        .profiles
+        .iter()
+        .map(|row| {
+            let limits = &row.key_rate_limits;
+            let (requests, tokens) = match limits.status {
+                Availability::Available => (
+                    per_minute(limits.requests_per_minute),
+                    per_minute(limits.tokens_per_minute),
+                ),
+                Availability::Unavailable => ("unavailable".into(), "unavailable".into()),
+                Availability::Unsupported => ("—".into(), "—".into()),
+            };
+            let subscription = match row.subscription {
+                Availability::Unavailable => "Unavailable",
+                Availability::Unsupported => "—",
+                Availability::Available => "Available",
+            };
+            vec![row.profile.clone(), requests, tokens, subscription.into()]
+        })
+        .collect::<Vec<_>>();
+    output::human::table(
+        &["Profile", "Request cap", "Token cap", "Subscription"],
+        &rows,
+    )
+}
+
+// Snapshot percentages and configured caps are deliberately rendered by
+// different paths. Never derive utilization from a limit alone.
+fn snapshot_bar(percent: f64, fraction_label: &str) -> String {
+    let width = output::human::width().saturating_sub(24).clamp(8, 40);
+    format!(
+        "  {} {fraction_label}",
+        output::human::bar(percent, 100.0, width)
+    )
 }
