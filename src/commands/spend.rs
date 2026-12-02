@@ -11,6 +11,7 @@ use report::{lookup_budget, CachePolicy, SpendAvailability, SpendData};
 use serde::Serialize;
 use std::path::PathBuf;
 
+mod forecast;
 mod history;
 pub(crate) mod report;
 
@@ -21,6 +22,7 @@ pub async fn run(
     policy: CachePolicy,
     history_secs: Option<u64>,
     record: bool,
+    forecast: bool,
 ) -> Result<()> {
     let GatewayRequestOptions { selection, timeout } = options;
     let path = config::find_config_path(config_path.as_deref())?.ok_or(AixError::NoConfigFile)?;
@@ -59,6 +61,19 @@ pub async fn run(
             },
             json,
             window_secs,
+        );
+    }
+
+    if forecast {
+        return forecast::run(
+            &cache,
+            base_url,
+            api_key,
+            ProfileData {
+                name: profile_name,
+                label,
+            },
+            json,
         );
     }
 
@@ -107,6 +122,7 @@ pub async fn run(
             Snapshot {
                 observed_at: lookup.fetched_at,
                 key_spent_usd: lookup.budget.key_spent_usd,
+                key_budget_window: forecast::key_window(&lookup.budget, lookup.fetched_at),
             },
         );
     }

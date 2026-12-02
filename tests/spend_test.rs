@@ -538,3 +538,68 @@ fn spend_history_rejects_live_only_flags_and_invalid_windows() {
             .code(2);
     }
 }
+
+#[tokio::test]
+async fn spend_forecast_uses_only_recorded_key_budget_and_reads_locally() {
+    let server = MockServer::start().await;
+    let now = chrono::Utc::now().timestamp();
+    let timestamp = |value| {
+        chrono::DateTime::from_timestamp(value, 0)
+            .unwrap()
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    };
+    let mut budget = native_budget();
+    budget["layers"][0]["period_start"] = json!(timestamp(now - 3 * 86_400));
+    budget["layers"][0]["resets_at"] = json!(timestamp(now + 3 * 86_400));
+    mount_budget(&server, budget, 1).await;
+
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), API_KEY);
+    assert!(invoke(
+        &config,
+        cache_dir.path(),
+        &["spend", "test", "--record", "--refresh"]
+    )
+    .status
+    .success());
+    server.verify().await;
+    drop(server);
+
+    let forecast = || {
+        let output = invoke(
+            &config,
+            cache_dir.path(),
+            &["spend", "test", "--forecast", "--json"],
+        );
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(forecast()["data"]["status"], "insufficient_data");
+
+    // Seed two earlier observations using the exact on-disk window metadata
+    // recorded by the real CLI against the local fake gateway.
+    let journal = std::fs::read_dir(cache_dir.path().join("spend-history"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .unwrap();
+    let entries: Vec<Value> = serde_json::from_slice(&std::fs::read(&journal).unwrap()).unwrap();
+    let latest = entries.last().unwrap();
+    let last_time = latest["observed_at"].as_i64().unwrap();
+    let window = &latest["key_budget_window"];
+    assert_eq!(window["budget_usd"], 100.0); // project cap is $20
+    std::fs::write(&journal, serde_json::to_vec(&json!([
+        {"observed_at": last_time - 2 * 86_400, "key_spent_usd": 1.53, "key_budget_window": window},
+        {"observed_at": last_time - 86_400, "key_spent_usd": 21.53, "key_budget_window": window},
+        latest
+    ])).unwrap()).unwrap();
+    let outcome = forecast();
+    let data = &outcome["data"];
+    assert_eq!(data["status"], "estimated");
+    assert_eq!(data["samples"], 3);
+    assert_eq!(data["key_budget_usd"], 100.0);
+    assert!(data["estimated_at_reset_usd"].as_f64().unwrap() > 101.0);
+    assert_eq!(data["estimated_over_budget"], true);
+    assert!(!outcome.to_string().contains(API_KEY));
+}

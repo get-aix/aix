@@ -203,6 +203,9 @@ pub enum Command {
         /// Record the key-spend snapshot if the response is live (use --refresh to force a fetch)
         #[arg(long, conflicts_with = "history")]
         record: bool,
+        /// Estimate key spend at the gateway's next reset from locally recorded observations
+        #[arg(long, conflicts_with_all = ["history", "record", "no_cache", "max_age"])]
+        forecast: bool,
         /// Always fetch fresh data, bypassing the cache (result is still cached)
         #[arg(long, visible_alias = "refresh", conflicts_with = "max_age")]
         no_cache: bool,

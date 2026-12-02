@@ -14,11 +14,28 @@ const MAX_SNAPSHOTS: usize = 2048;
 pub(crate) struct Snapshot {
     pub(crate) observed_at: u64,
     pub(crate) key_spent_usd: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) key_budget_window: Option<KeyBudgetWindow>,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct KeyBudgetWindow {
+    pub(crate) start: u64,
+    pub(crate) end: u64,
+    pub(crate) budget_usd: f64,
 }
 
 impl Snapshot {
     fn is_valid(&self) -> bool {
-        self.key_spent_usd.is_finite() && self.key_spent_usd >= 0.0
+        self.key_spent_usd.is_finite()
+            && self.key_spent_usd >= 0.0
+            && self.key_budget_window.is_none_or(|window| {
+                window.budget_usd.is_finite()
+                    && window.budget_usd > 0.0
+                    && window.start <= self.observed_at
+                    && self.observed_at < window.end
+            })
     }
 }
 
@@ -121,10 +138,12 @@ mod tests {
         snapshots.push(Snapshot {
             observed_at: now - MAX_AGE_SECONDS - 1,
             key_spent_usd: 0.0,
+            key_budget_window: None,
         });
         snapshots.extend((1..=MAX_SNAPSHOTS).rev().map(|age| Snapshot {
             observed_at: now - age as u64,
             key_spent_usd: 1.0,
+            key_budget_window: None,
         }));
         write_atomic(
             &dir.join(format!("{key}.json")),
@@ -139,6 +158,7 @@ mod tests {
                 Snapshot {
                     observed_at: now,
                     key_spent_usd: 2.0,
+                    key_budget_window: None,
                 },
             )
             .unwrap();
@@ -166,6 +186,7 @@ mod tests {
                 Snapshot {
                     observed_at: now_secs(),
                     key_spent_usd: 2.0,
+                    key_budget_window: None,
                 },
             )
             .unwrap();
@@ -202,6 +223,7 @@ mod tests {
                             Snapshot {
                                 observed_at: now_secs(),
                                 key_spent_usd: f64::from(value),
+                                key_budget_window: None,
                             },
                         )
                         .unwrap();
