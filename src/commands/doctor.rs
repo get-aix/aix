@@ -1,5 +1,6 @@
 mod failure;
 mod report;
+mod tool;
 
 use self::failure::{budget_failure, gateway_failure, safe_load_failure, safe_validation_failure};
 use self::report::{print_human, DoctorOutput, DoctorReport};
@@ -17,9 +18,10 @@ pub async fn run(
     options: GatewayRequestOptions,
     config_path: Option<PathBuf>,
     json: bool,
+    tool: Option<String>,
 ) -> Result<()> {
     let GatewayRequestOptions { selection, timeout } = options;
-    let report = diagnose(selection.profile, config_path, timeout).await?;
+    let report = diagnose(selection.profile, config_path, timeout, tool.as_deref()).await?;
     let failed = report.failure_category.is_some();
     if json {
         let data = DoctorOutput {
@@ -51,6 +53,7 @@ async fn diagnose(
     profile_arg: Option<String>,
     config_path: Option<PathBuf>,
     timeout: Duration,
+    tool_name: Option<&str>,
 ) -> Result<DoctorReport> {
     let mut report = DoctorReport::new();
 
@@ -84,8 +87,8 @@ async fn diagnose(
     let mut config = None;
     let mut config_is_valid = false;
     let mut env_files_loaded = false;
-    if let Some(path) = path {
-        match config::load(&path) {
+    if let Some(path) = path.as_deref() {
+        match config::load(path) {
             Ok(loaded) => match config::validate(&loaded) {
                 Ok(()) => {
                     config_is_valid = true;
@@ -165,6 +168,16 @@ async fn diagnose(
         .is_some_and(|profile| profile.auth.is_chatgpt())
     {
         return Err(AixError::ChatGptAuthUnsupported.into());
+    }
+
+    if let Some(name) = tool_name {
+        tool::diagnose(
+            &mut report,
+            name,
+            config.as_ref(),
+            selected_profile,
+            path.as_deref(),
+        );
     }
 
     let (api_key, base_url) = match (selected_profile, config.as_ref(), env_files_loaded) {

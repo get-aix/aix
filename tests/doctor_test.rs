@@ -522,3 +522,61 @@ async fn doctor_reports_unwritable_cache_path_without_deleting_existing_data() {
         "preserve-existing-cache-data"
     );
 }
+
+#[tokio::test]
+async fn doctor_tool_checks_configured_launcher_and_codex_home_without_reading_contents() {
+    let server = MockServer::start().await;
+    mount_healthy_gateway(&server, true).await;
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    dir.child("codex-state").create_dir_all().unwrap();
+    dir.child("codex-state/auth.json")
+        .write_str("do-not-read-or-report")
+        .unwrap();
+    let command = serde_json::to_string(&std::env::current_exe().unwrap()).unwrap();
+    let config = write_config(
+        &dir,
+        &format!(
+            "{}\n[profiles.work.tool_configs.codex]\nconfig_dir = \"codex-state\"\n[tools.codex]\ncommand = {command}\napi_format = \"openai\"\n",
+            config_for(&server.uri(), Some("litellm"), API_KEY)
+        ),
+    );
+    let output = invoke(
+        &config,
+        &["doctor", "--tool", "codex", "--json"],
+        cache_dir.path(),
+    );
+    assert!(output.status.success());
+    let report = json_report(&output);
+    assert_eq!(check(&report, "tool_executable")["status"], "pass");
+    assert_eq!(check(&report, "tool_config_dir")["status"], "pass");
+    assert!(!report.to_string().contains("do-not-read-or-report"));
+    assert!(!report.to_string().contains("codex-state"));
+}
+
+#[tokio::test]
+async fn doctor_tool_reports_unavailable_launcher_and_codex_home_without_disclosing_paths() {
+    let server = MockServer::start().await;
+    mount_healthy_gateway(&server, true).await;
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let command = serde_json::to_string(dir.child("missing-launcher-private-path").path()).unwrap();
+    let config = write_config(
+        &dir,
+        &format!(
+            "{}\n[profiles.work.tool_configs.codex]\nconfig_dir = \"missing-codex-private-path\"\n[tools.codex]\ncommand = {command}\napi_format = \"openai\"\n",
+            config_for(&server.uri(), Some("litellm"), API_KEY)
+        ),
+    );
+    let output = invoke(
+        &config,
+        &["doctor", "--tool", "codex", "--json"],
+        cache_dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let report = json_report(&output);
+    assert_eq!(check(&report, "tool_executable")["status"], "fail");
+    assert_eq!(check(&report, "tool_config_dir")["status"], "fail");
+    assert!(!report.to_string().contains("private-path"));
+    assert_eq!(check(&report, "model_discovery")["status"], "pass");
+}

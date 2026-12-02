@@ -215,6 +215,15 @@ results.
 
 `aix doctor [PROFILE]` runs read-only checks for config discovery and validation, profile and secret resolution, gateway authentication and model discovery, native budget information, and cache-directory writability. It never opens the profile picker. If no profile is available from the positional argument, `--profile`/`AIX_PROFILE`, a workspace match, or `default_profile`, the profile check fails instead of prompting.
 
+Pass `aix doctor --tool codex --profile work` to also look for the configured
+Codex launcher and verify that the profile's Codex configuration directory
+is readable. Other tool names check the configured launcher or the name on
+`PATH`. The checks do not start a tool, read tool configuration contents,
+or print private paths. The optional tool checks do not replace the ordinary
+gateway checks. A configured Codex directory that is missing or unreadable
+is reported as a configuration failure, even though a normal launch can
+fall back to Codex's standard configuration.
+
 ```bash
 # Human-readable checks
 aix doctor
@@ -232,6 +241,8 @@ Each row has one of four statuses: `PASS` means the check succeeded; `FAIL` incl
 | `config_discovery` | A config path can be found from `--config`, `AIX_CONFIG`, or the platform config directory. |
 | `config_validation` | The config can be parsed and structurally validated, and its configured `env_files` can be loaded. |
 | `profile_selection` | The requested/global/default profile exists; no interactive picker is used. |
+| `tool_executable` (with `--tool`) | The configured tool launcher can be located. |
+| `tool_config_dir` (with `--tool codex`) | The configured Codex directory, if any, is readable. |
 | `api_key` | The selected profile's API-key source resolves to a non-empty value. The value is never displayed. |
 | `base_url` | The profile or endpoint base-URL source resolves to a non-empty value. The value is never displayed. |
 | `gateway_auth` | An authenticated OpenAI-compatible request to the gateway succeeds. |
