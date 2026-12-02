@@ -359,6 +359,17 @@ pub enum Command {
         /// User instruction
         prompt: Option<String>,
     },
+    /// Suggest a shell command as text; never execute it
+    Cmd {
+        /// Model name, alias, or raw model ID (defaults to the configured model)
+        #[arg(long)]
+        model: Option<String>,
+        /// Shell dialect for the suggestion
+        #[arg(long, value_enum, default_value_t = Shell::Sh)]
+        shell: Shell,
+        /// Describe the command you want (sent to the selected gateway)
+        instruction: String,
+    },
     /// Run a configured reusable prompt preset, or list available presets
     Prompt {
         /// Preset name
@@ -559,6 +570,7 @@ impl Command {
                 | Self::Recommend { .. }
                 | Self::Usage { .. }
                 | Self::Ask { .. }
+                | Self::Cmd { .. }
                 | Self::Prompt { .. }
                 | Self::Runs { .. }
                 | Self::Auth {
@@ -598,6 +610,7 @@ impl Command {
             Self::Recommend { .. } => "recommend",
             Self::Usage { .. } => "usage",
             Self::Ask { .. } => "ask",
+            Self::Cmd { .. } => "cmd",
             Self::Prompt { .. } => "prompt",
             Self::Run { .. } => "run",
             Self::Runs {

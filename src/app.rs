@@ -310,6 +310,21 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             )
             .await
         }
+        Command::Cmd {
+            model,
+            shell,
+            instruction,
+        } => {
+            crate::commands::shell_assistant::suggest(
+                request_options_for(None),
+                config_path,
+                json,
+                model,
+                shell,
+                instruction,
+            )
+            .await
+        }
         Command::Prompt {
             name,
             list,

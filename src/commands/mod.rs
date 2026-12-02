@@ -20,6 +20,7 @@ pub mod run;
 pub mod runs;
 pub mod segment;
 pub mod shell;
+pub mod shell_assistant;
 pub mod spend;
 pub mod status;
 pub mod upgrade;

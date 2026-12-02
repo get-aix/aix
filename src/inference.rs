@@ -15,7 +15,7 @@ pub(crate) mod stream;
 #[derive(Serialize)]
 pub(crate) struct InferenceOutput {
     model: String,
-    content: String,
+    pub(crate) content: String,
     usage: Usage,
 }
 
