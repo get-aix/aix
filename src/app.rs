@@ -207,6 +207,9 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             codex,
             claude_statusline,
             antigravity_statusline,
+            watch,
+            interval,
+            count,
         } => {
             if codex {
                 if explicit_global_profile.is_some() {
@@ -229,7 +232,12 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             if all && explicit_global_profile.is_some() {
                 return Err(crate::error::AixError::QuotaAllProfileConflict.into());
             }
-            crate::commands::quota::run(request_options_for(profile), all, config_path, json).await
+            let watch = watch.then(|| crate::commands::quota::WatchOptions {
+                interval: interval.unwrap_or(std::time::Duration::from_secs(60)),
+                count,
+            });
+            crate::commands::quota::run(request_options_for(profile), all, config_path, json, watch)
+                .await
         }
         Command::Status {
             profile,

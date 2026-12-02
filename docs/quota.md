@@ -87,3 +87,24 @@ before showing a bucket's reported remaining fraction or amount.
 An elapsed reset yields `expired`; a missing or invalid reset yields `unknown`.
 A countdown alone cannot establish the reset time of an older snapshot, and
 `disabled` buckets never show remaining values. This is not a live quota check.
+
+## Watch mode
+
+```bash
+aix quota work --watch
+aix quota --all --watch --interval 30s --count 3 --json
+```
+
+The first snapshot is immediate. Later snapshots wait 60 seconds by default,
+or the explicit `--interval` (10 seconds to 60 minutes), after the preceding
+snapshot completes. Requests never overlap between snapshots. Stop the watch
+with Ctrl-C, or pass `--count` to stop after that many snapshots. Temporary
+gateway failures are shown as unavailable and retried at the regular
+interval. ChatGPT profiles never make a subscription endpoint request.
+
+In JSON watch mode, stdout uses newline-delimited JSON: one compact envelope
+per completed snapshot, adding the 1-based `data.sample` and UTC
+`data.observed_at` timestamp to the usual report. Without `--watch`, the
+one-shot output is unchanged.
+
+Provider-specific snapshot modes cannot be combined with watch.

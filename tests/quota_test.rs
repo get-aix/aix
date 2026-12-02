@@ -321,3 +321,118 @@ fn antigravity_statusline_rejects_bad_input_and_conflicts() {
         .failure()
         .stderr(contains("cannot be combined with --profile"));
 }
+
+#[tokio::test]
+async fn quota_watch_repeats_read_only_probes_and_emits_ndjson() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use wiremock::Request;
+
+    let server = MockServer::start().await;
+    let counter = Arc::new(AtomicUsize::new(0));
+    let calls = Arc::clone(&counter);
+    Mock::given(method("GET"))
+        .and(path("/v1/key/info"))
+        .and(header("Authorization", format!("Bearer {TEST_KEY}")))
+        .respond_with(move |_: &Request| {
+            if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                ResponseTemplate::new(503).set_body_string(TEST_KEY)
+            } else {
+                ResponseTemplate::new(200).set_body_json(json!({"info": {"rpm_limit": 42}}))
+            }
+        })
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    let started = std::time::Instant::now();
+    let result = cli(&config(&server.uri()))
+        .args([
+            "quota",
+            "--all",
+            "--watch",
+            "--count",
+            "2",
+            "--interval",
+            "10s",
+            "--json",
+        ])
+        .timeout(std::time::Duration::from_secs(30))
+        .assert()
+        .success();
+    let output = String::from_utf8_lossy(&result.get_output().stdout);
+    assert!(!output.contains(TEST_KEY));
+    let rows: Vec<Value> = output
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(counter.load(Ordering::Relaxed), 2);
+    assert!(started.elapsed() >= std::time::Duration::from_secs(10));
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(row["schema_version"], 1);
+        assert_eq!(row["command"], "quota");
+        assert_eq!(row["data"]["sample"], index + 1);
+        assert!(
+            chrono::DateTime::parse_from_rfc3339(row["data"]["observed_at"].as_str().unwrap())
+                .is_ok()
+        );
+        assert_eq!(row["data"]["profiles"][0]["subscription"], "unavailable");
+        assert_eq!(
+            row["data"]["profiles"][0]["key_rate_limits"]["status"],
+            "unsupported"
+        );
+    }
+    assert_eq!(
+        rows[0]["data"]["profiles"][1]["key_rate_limits"]["status"],
+        "unavailable"
+    );
+    assert_eq!(
+        rows[1]["data"]["profiles"][1]["key_rate_limits"]["status"],
+        "available"
+    );
+    assert_eq!(
+        rows[1]["data"]["profiles"][1]["key_rate_limits"]["requests_per_minute"],
+        42
+    );
+}
+
+#[test]
+fn quota_watch_rejects_too_fast_or_unscoped_options() {
+    let conf = config("http://127.0.0.1:1");
+    for args in [
+        ["quota", "--interval", "10s"].as_slice(),
+        ["quota", "--count", "1"].as_slice(),
+        ["quota", "--watch", "--interval", "9999ms"].as_slice(),
+        ["quota", "--watch", "--interval", "61m"].as_slice(),
+        ["quota", "--watch", "--count", "0"].as_slice(),
+    ] {
+        cli(&conf).args(args).assert().failure();
+    }
+}
+
+#[tokio::test]
+async fn quota_watch_count_one_is_immediate_and_has_human_timestamp() {
+    let server = MockServer::start().await;
+    cli(&config(&server.uri()))
+        .args(["quota", "account", "--watch", "--count", "1"])
+        .timeout(std::time::Duration::from_secs(5))
+        .assert()
+        .success()
+        .stdout(contains("Quota snapshot 1 ("))
+        .stdout(contains("Subscription quota: unavailable"));
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[test]
+fn quota_watch_rejects_all_provider_snapshot_modes() {
+    for mode in ["--codex", "--claude-statusline", "--antigravity-statusline"] {
+        Command::cargo_bin("aix")
+            .unwrap()
+            .args(["quota", "--watch", mode, "--count", "1"])
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(contains("cannot be used with"));
+    }
+}

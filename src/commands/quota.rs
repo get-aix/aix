@@ -14,6 +14,8 @@ use crate::output;
 use color_eyre::Result;
 use futures_util::{stream, StreamExt};
 use serde::Serialize;
+use std::io::{self, Write};
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,11 +74,25 @@ struct QuotaReport {
     profiles: Vec<ProfileQuota>,
 }
 
+#[derive(Serialize)]
+struct QuotaSnapshot {
+    sample: u64,
+    observed_at: String,
+    #[serde(flatten)]
+    report: QuotaReport,
+}
+
+pub(crate) struct WatchOptions {
+    pub(crate) interval: Duration,
+    pub(crate) count: Option<NonZeroU32>,
+}
+
 pub async fn run(
     options: GatewayRequestOptions,
     all: bool,
     config_path: Option<PathBuf>,
     json: bool,
+    watch: Option<WatchOptions>,
 ) -> Result<()> {
     let path = config::find_config_path(config_path.as_deref())?.ok_or(AixError::NoConfigFile)?;
     let cfg = config::load(&path)?;
@@ -101,20 +117,81 @@ pub async fn run(
 
     let cfg = Arc::new(cfg);
     let timeout = options.timeout;
-    let profiles = stream::iter(names)
-        .map(|name| inspect(Arc::clone(&cfg), name, timeout))
+    if let Some(watch) = watch {
+        return watch_quota(cfg, &names, timeout, json, watch).await;
+    }
+
+    let report = collect_report(&cfg, &names, timeout).await;
+    if json {
+        output::print_json("quota", report)
+    } else {
+        Ok(print_report(&mut io::stdout().lock(), &report)?)
+    }
+}
+
+async fn collect_report(
+    cfg: &Arc<config::Config>,
+    names: &[String],
+    timeout: Duration,
+) -> QuotaReport {
+    let profiles = stream::iter(names.iter().cloned())
+        .map(|name| inspect(Arc::clone(cfg), name, timeout))
         .buffered(8)
         .collect()
         .await;
-    let report = QuotaReport { profiles };
-    if json {
-        output::print_json("quota", report)?;
-    } else {
-        for row in report.profiles {
-            print_profile(row);
+    QuotaReport { profiles }
+}
+
+async fn watch_quota(
+    cfg: Arc<config::Config>,
+    names: &[String],
+    timeout: Duration,
+    json: bool,
+    watch: WatchOptions,
+) -> Result<()> {
+    let mut sample = 1u64;
+    loop {
+        let report = collect_report(&cfg, names, timeout).await;
+        let snapshot = QuotaSnapshot {
+            sample,
+            observed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            report,
+        };
+        match print_snapshot(&snapshot, json) {
+            // Pipelines such as head close stdout after consuming a sample.
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
+            Err(error) => return Err(error.into()),
+            Ok(()) => {}
         }
+        if watch
+            .count
+            .is_some_and(|count| sample == u64::from(count.get()))
+        {
+            return Ok(());
+        }
+        // Sleep after the report completes. Delayed requests never cause
+        // a catch-up burst, and snapshots never overlap.
+        tokio::time::sleep(watch.interval).await;
+        sample = sample.saturating_add(1);
     }
-    Ok(())
+}
+
+fn print_snapshot(snapshot: &QuotaSnapshot, json: bool) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    if json {
+        output::print_json_line_to("quota", snapshot, &mut stdout)?;
+    } else {
+        if snapshot.sample > 1 {
+            writeln!(stdout)?;
+        }
+        writeln!(
+            stdout,
+            "Quota snapshot {} ({})",
+            snapshot.sample, snapshot.observed_at
+        )?;
+        print_report(&mut stdout, &snapshot.report)?;
+    }
+    stdout.flush()
 }
 
 async fn inspect(cfg: Arc<config::Config>, profile: String, timeout: Duration) -> ProfileQuota {
@@ -165,24 +242,38 @@ async fn inspect(cfg: Arc<config::Config>, profile: String, timeout: Duration) -
     }
 }
 
-fn print_profile(row: ProfileQuota) {
-    println!("{}", row.profile);
-    if matches!(row.subscription, Availability::Unavailable) {
-        println!("  Subscription quota: unavailable (not exposed by a supported source)");
-    }
-    let report = row.key_rate_limits;
-    match report.status {
-        Availability::Available => {
-            println!(
-                "  Key request cap: {}",
-                per_minute(report.requests_per_minute)
-            );
-            println!("  Key token cap: {}", per_minute(report.tokens_per_minute));
-            println!("  Live usage, remaining allowance and reset: unavailable");
+fn print_report(out: &mut impl Write, report: &QuotaReport) -> io::Result<()> {
+    for row in &report.profiles {
+        writeln!(out, "{}", row.profile)?;
+        if matches!(row.subscription, Availability::Unavailable) {
+            writeln!(
+                out,
+                "  Subscription quota: unavailable (not exposed by a supported source)"
+            )?;
         }
-        Availability::Unavailable => println!("  Key rate limits: unavailable"),
-        Availability::Unsupported => println!("  Key rate limits: unsupported"),
+        let limits = &row.key_rate_limits;
+        match limits.status {
+            Availability::Available => {
+                writeln!(
+                    out,
+                    "  Key request cap: {}",
+                    per_minute(limits.requests_per_minute)
+                )?;
+                writeln!(
+                    out,
+                    "  Key token cap: {}",
+                    per_minute(limits.tokens_per_minute)
+                )?;
+                writeln!(
+                    out,
+                    "  Live usage, remaining allowance and reset: unavailable"
+                )?;
+            }
+            Availability::Unavailable => writeln!(out, "  Key rate limits: unavailable")?,
+            Availability::Unsupported => writeln!(out, "  Key rate limits: unsupported")?,
+        }
     }
+    Ok(())
 }
 
 fn per_minute(limit: Option<u64>) -> String {
