@@ -144,6 +144,12 @@ pub enum Command {
         #[arg(long)]
         explain: bool,
     },
+    /// Print a prompt segment without network access or secret resolution
+    Segment {
+        /// Segment output format
+        #[arg(long, value_enum, default_value_t = SegmentFormat::Compact)]
+        format: SegmentFormat,
+    },
     /// List available profiles
     Profiles,
     /// List configured run policies
@@ -504,6 +510,7 @@ impl Command {
         matches!(
             self,
             Self::Current { .. }
+                | Self::Segment { .. }
                 | Self::Profiles
                 | Self::Policies
                 | Self::Policy { .. }
@@ -529,6 +536,7 @@ impl Command {
             Self::Init { .. } => "init",
             Self::Use { .. } => "use",
             Self::Current { .. } => "current",
+            Self::Segment { .. } => "segment",
             Self::Profiles => "profiles",
             Self::Policies => "policies",
             Self::Policy { .. } => "policy show",
@@ -604,6 +612,13 @@ pub enum UseFormat {
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum CurrentFormat {
     Short,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum SegmentFormat {
+    Compact,
+    Profile,
+    Json,
 }
 
 #[derive(Subcommand)]

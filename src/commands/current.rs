@@ -4,7 +4,7 @@ use crate::error::AixError;
 use crate::output;
 use color_eyre::Result;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub fn run(
     config_path: Option<PathBuf>,
@@ -18,50 +18,33 @@ pub fn run(
         Some(path) => {
             let cfg = config::load(&path)?;
             config::validate_workspace_profiles(&cfg)?;
-            let workspace = config::workspace_profile(&cfg);
-            let env_profile = std::env::var("AIX_PROFILE").ok();
-            let selected = if let Some(name) = explicit_profile {
-                if !cfg.profiles.contains_key(&name) {
+            if let Some(name) = explicit_profile.as_ref() {
+                if !cfg.profiles.contains_key(name) {
                     return Err(AixError::ProfileNotFound {
-                        name,
+                        name: name.clone(),
                         available_hint: config::format_available_profiles(&cfg),
                     }
                     .into());
                 }
-                Some((name, CurrentSource::Flag))
-            } else {
-                env_profile
-                    .filter(|name| cfg.profiles.contains_key(name))
-                    .map(|name| (name, CurrentSource::Env))
-                    .or_else(|| {
-                        workspace.map(|entry| (entry.profile.clone(), CurrentSource::Workspace))
-                    })
-                    .or_else(|| {
-                        cfg.default_profile
-                            .as_ref()
-                            .filter(|name| cfg.profiles.contains_key(*name))
-                            .map(|name| (name.clone(), CurrentSource::Default))
-                    })
-            };
+            }
+            let selected = select(&cfg, explicit_profile.as_deref());
             match selected {
-                Some((name, source)) => {
+                Some(selection) => {
+                    let name = selection.name;
                     let label = if json {
-                        let profile = &cfg.profiles[&name];
+                        let profile = &cfg.profiles[name];
                         Some(match &profile.label {
                             Some(value) => value.resolve()?,
-                            None => name.clone(),
+                            None => name.to_owned(),
                         })
                     } else {
                         None
                     };
-                    let workspace = workspace
-                        .filter(|_| matches!(source, CurrentSource::Workspace))
-                        .map(|workspace| workspace.path.clone());
                     Some(CurrentProfile {
-                        name,
+                        name: name.to_owned(),
                         label,
-                        source,
-                        workspace,
+                        source: selection.source,
+                        workspace: selection.workspace.map(Path::to_path_buf),
                     })
                 }
                 None => None,
@@ -107,6 +90,38 @@ pub fn run(
     Ok(())
 }
 
+/// Resolve an offline, non-interactive profile without evaluating credentials or
+/// labels. Callers may decide how to report an invalid explicit selection.
+pub(super) fn select<'a>(cfg: &'a config::Config, explicit: Option<&str>) -> Option<Selection<'a>> {
+    let named = |name: &str, source| {
+        cfg.profiles.get_key_value(name).map(|(name, _)| Selection {
+            name,
+            source,
+            workspace: None,
+        })
+    };
+    if let Some(name) = explicit {
+        return named(name, CurrentSource::Flag);
+    }
+    std::env::var("AIX_PROFILE")
+        .ok()
+        .and_then(|name| named(&name, CurrentSource::Env))
+        .or_else(|| {
+            config::workspace_profile(cfg).map(|workspace| Selection {
+                name: &workspace.profile,
+                source: CurrentSource::Workspace,
+                workspace: Some(&workspace.path),
+            })
+        })
+        .or_else(|| named(cfg.default_profile.as_deref()?, CurrentSource::Default))
+}
+
+pub(super) struct Selection<'a> {
+    pub(super) name: &'a str,
+    pub(super) source: CurrentSource,
+    workspace: Option<&'a Path>,
+}
+
 struct CurrentProfile {
     name: String,
     label: Option<String>,
@@ -125,7 +140,7 @@ struct CurrentData {
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum CurrentSource {
+pub(super) enum CurrentSource {
     Flag,
     Env,
     Workspace,

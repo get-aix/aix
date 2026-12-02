@@ -53,7 +53,7 @@ aix current
 ```
 
 `aix current --json` uses the standard JSON envelope and returns `name`, `label`,
-and `source` (`env`, `default`, or `none`) in `data`. If no valid profile is
+and `source` (`flag`, `env`, `workspace`, `default`, or `none`) in `data`. If no valid profile is
 selected, human output is `none` and the JSON `name` and `label` are `null`.
 
 Without shell initialization, `aix use work` prints a POSIX `sh` assignment;
@@ -65,6 +65,38 @@ selects the correct output format explicitly. Direct calls can choose one with
 ```sh
 aix use work --shell fish
 aix use --clear --shell fish
+```
+
+## Prompt segment
+
+Use `aix segment` in a shell prompt instead of resolving credentials or doing
+a network-dependent budget check on each render:
+
+```sh
+aix segment                  # [work]
+aix segment --format profile # work
+aix segment --format json    # standard JSON envelope; exact profile and source
+```
+
+The selection follows `--profile`, `AIX_PROFILE`, the closest configured
+workspace, then the default profile. No selection yields empty text (or
+`profile: null` in JSON). Human output replaces characters other than letters,
+numbers, `-`, `_`, and `.` with underscores so it can be used as prompt text.
+The JSON output preserves the exact configured name. Do not evaluate the JSON
+as shell code.
+
+aix only reads its main config and never fetches a budget, runs credential
+commands, resolves labels, or loads env files to render the segment. Budget
+amounts are intentionally omitted: identifying a cached budget would require
+resolving credentials.
+
+Example Starship custom module:
+
+```toml
+[custom.aix]
+command = "aix segment --format profile"
+when = "command -v aix >/dev/null 2>&1"
+format = '[$output]($style) '
 ```
 
 ## Explicit credential export with `aix env`
