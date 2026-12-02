@@ -16,6 +16,7 @@ Nix is **not** responsible for CLI business logic. If you find logic in a Nix fi
 `nix/home-manager.nix` exposes `programs.aix.*`:
 - `enable`, `package`
 - `defaultProfile` — optional default profile name
+- `workspaces` — optional directory-to-profile mappings
 - `endpoint` — `baseUrl`, `gateway`, `provider` (metadata only)
 - `profiles.<name>` — `label`, `auth` (`api_key` or `chatgpt`), `apiKey`, `baseUrl`, `env`, `models`, `toolConfigs` (`codex.configDir`, `opencode.configFile`/`cliConfigFile`, `pi.agentDir`)
 - `models` — shared default model and aliases
