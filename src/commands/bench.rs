@@ -13,6 +13,8 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
 
+mod streaming;
+
 const MAX_MODELS: usize = 3;
 const ESTIMATED_INPUT_TOKENS: u64 = 256;
 const MAX_COMPLETION_TOKENS: u64 = 64;
@@ -38,6 +40,8 @@ struct Sample {
     reported_input_tokens: Option<u64>,
     reported_output_tokens: Option<u64>,
     estimated_cost_from_reported_tokens_usd: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    streaming: Option<streaming::Metrics>,
 }
 
 #[derive(Serialize)]
@@ -46,6 +50,8 @@ enum Outcome {
     Pass,
     AnswerMismatch,
     RequestFailed,
+    StreamUnavailable,
+    StreamIncomplete,
 }
 
 impl Outcome {
@@ -54,6 +60,8 @@ impl Outcome {
             Self::Pass => "pass",
             Self::AnswerMismatch => "answer did not match",
             Self::RequestFailed => "request failed",
+            Self::StreamUnavailable => "stream unavailable",
+            Self::StreamIncomplete => "stream incomplete",
         }
     }
 }
@@ -197,8 +205,14 @@ pub(crate) async fn run(
                 || "cost unavailable".to_owned(),
                 |cost| format!("estimated ${cost:.8}"),
             );
+            let stream = sample
+                .streaming
+                .as_ref()
+                .map_or_else(String::new, |metrics| {
+                    format!(" · {}", metrics.description())
+                });
             println!(
-                "  {} · {} · {}ms · {estimate}",
+                "  {} · {} · {}ms · {estimate}{stream}",
                 sample.model,
                 sample.outcome.description(),
                 sample.elapsed_ms
@@ -209,11 +223,13 @@ pub(crate) async fn run(
 }
 
 async fn probe(client: &OpenAiClient, model: &str, price: Price, suite: BenchSuite) -> Sample {
-    let prompt = match suite {
-        BenchSuite::Latency => "Reply with exactly OK.",
-        BenchSuite::StructuredOutput => {
-            r#"Reply with only the JSON object {"ok":true}. No markdown."#
-        }
+    let (prompt, matches): (&str, fn(&str) -> bool) = match suite {
+        BenchSuite::Latency => ("Reply with exactly OK.", |text| text.trim() == "OK"),
+        BenchSuite::StructuredOutput => (
+            r#"Reply with only the JSON object {"ok":true}. No markdown."#,
+            |text| serde_json::from_str::<Value>(text).ok() == Some(json!({"ok": true})),
+        ),
+        BenchSuite::Streaming => return streaming::probe(client, model, price).await,
     };
     let request = json!({
         "model": model,
@@ -227,12 +243,7 @@ async fn probe(client: &OpenAiClient, model: &str, price: Price, suite: BenchSui
     let content = response
         .and_then(|body| body.pointer("/choices/0/message/content"))
         .and_then(Value::as_str);
-    let matches = content.is_some_and(|text| match suite {
-        BenchSuite::Latency => text.trim() == "OK",
-        BenchSuite::StructuredOutput => {
-            serde_json::from_str::<Value>(text).ok() == Some(json!({"ok": true}))
-        }
-    });
+    let matches = content.is_some_and(matches);
     let reported_input_tokens = response
         .and_then(|body| body.pointer("/usage/prompt_tokens"))
         .and_then(Value::as_u64);
@@ -253,5 +264,6 @@ async fn probe(client: &OpenAiClient, model: &str, price: Price, suite: BenchSui
         reported_input_tokens,
         reported_output_tokens,
         estimated_cost_from_reported_tokens_usd: estimate,
+        streaming: None,
     }
 }
