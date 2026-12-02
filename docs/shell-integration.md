@@ -122,8 +122,8 @@ with the command suggestion in `data.content`.
 
 `aix fix` and `aix explain` accept either a text argument or explicit
 `--stdin`. They send at most 16 KiB of selected UTF-8 input to the gateway
-for your profile. Neither reads shell history, collects the last command,
-opens logs automatically, or executes a suggested fix.
+for your profile. Neither reads shell history, opens logs automatically, or executes a
+suggested fix. A Bash-only opt-in metadata mode is explained below.
 
 ```sh
 aix explain "git status --short --branch"
@@ -136,6 +136,36 @@ Check or redact log excerpts before sending them. Input and output are not
 stored by these commands; the selected gateway has its own data and logging
 policies. JSON reports use the same inference envelope as `aix ask`.
 
+
+### Diagnose an explicitly tracked command in Bash
+
+Bash can keep one command's **name and exit code** in the current shell.
+Opt in for this shell and prefix only commands you want to track:
+
+```bash
+eval "$(command aix init bash --capture-last)"
+aix-track ls ./missing
+aix fix --last
+aix explain --last
+# Optionally add an excerpt that you've reviewed and redacted:
+aix fix --last --stdin < reviewed-error.txt
+```
+
+`aix-track` runs the command you explicitly supplied, passes its output
+straight through, and returns its exit code. It does not invoke an AI
+service. It tracks only commands prefixed with `aix-track`, not every
+command typed in your shell. It keeps one short, bare command name
+(or omits the name for a path or unusual name) and the exit code in
+unexported shell variables. It does not inspect history, args, environment,
+output, or the working directory, and does not write these values to disk.
+Your shell's own ordinary history behavior is unchanged.
+
+Only `aix fix --last` or `aix explain --last` sends the recorded name and
+code to the selected gateway. Extra context is sent only if you pass it as
+text or explicitly select `--stdin`. Neither command executes the suggested
+steps. Another tracked command replaces the record; exiting the shell clears
+it. This integration is Bash-only; explicit excerpt mode works in other
+supported shells.
 ## Explicit credential export with `aix env`
 
 `aix env` is available for workflows that intentionally need credential
