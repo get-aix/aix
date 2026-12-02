@@ -1,4 +1,4 @@
-use crate::cache::Cache;
+use crate::cache::{spend_history::Snapshot, Cache};
 use crate::commands::env::resolve_profile;
 use crate::commands::GatewayRequestOptions;
 use crate::config;
@@ -11,6 +11,7 @@ use report::{lookup_budget, CachePolicy, SpendAvailability, SpendData};
 use serde::Serialize;
 use std::path::PathBuf;
 
+mod history;
 pub(crate) mod report;
 
 pub async fn run(
@@ -18,6 +19,8 @@ pub async fn run(
     config_path: Option<PathBuf>,
     json: bool,
     policy: CachePolicy,
+    history_secs: Option<u64>,
+    record: bool,
 ) -> Result<()> {
     let GatewayRequestOptions { selection, timeout } = options;
     let path = config::find_config_path(config_path.as_deref())?.ok_or(AixError::NoConfigFile)?;
@@ -45,6 +48,19 @@ pub async fn run(
     let base_url = base_url.expose_secret();
     let api_key = api_key.expose_secret();
     let cache = Cache::from_config(&cfg.cache);
+    if let Some(window_secs) = history_secs {
+        return history::run(
+            &cache,
+            base_url,
+            api_key,
+            ProfileData {
+                name: profile_name,
+                label,
+            },
+            json,
+            window_secs,
+        );
+    }
 
     // A gateway without the native budget endpoint is a capability gap, not a
     // failure: report it instead of failing scripts that scan spend across
@@ -82,6 +98,18 @@ pub async fn run(
     };
 
     let summary = SpendSummary::from_budget(&lookup.budget)?;
+    if record && lookup.source == report::SpendSource::Live {
+        // History is best-effort, just like the normal response cache. Do
+        // not let a local cache error turn a live spend query into a failure.
+        let _ = cache.record_spend_snapshot(
+            base_url,
+            api_key,
+            Snapshot {
+                observed_at: lookup.fetched_at,
+                key_spent_usd: lookup.budget.key_spent_usd,
+            },
+        );
+    }
     if json {
         output::print_json(
             "spend",

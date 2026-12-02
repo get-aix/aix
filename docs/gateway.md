@@ -136,6 +136,35 @@ reports for the same endpoint. The unsupported result is not cached, and real
 failures (authentication, server errors, timeouts, malformed payloads) still
 exit non-zero. Native Anthropic endpoints, for example, have no `/v1/key/info`.
 
+### Spend history
+
+```bash
+aix spend work --record --refresh  # opt in and fetch a new observation
+aix spend work --history 7d  # read recorded observations without querying the gateway
+aix spend work --history 7d --json
+```
+
+Successful live `aix spend --record` calls record the observation time (UTC) and the
+gateway's cumulative **key** spend, not project, user, or organization
+totals. Ordinary spend calls, cached responses, and other commands do not
+produce observations. Add `--refresh` to ensure the response is live.
+History starts with the first recorded response; it does not backfill usage.
+Counters can decrease after a reset, and snapshots are not daily totals,
+spend deltas, or a forecast.
+
+History is stored in the local aix cache, isolated by the selected endpoint
+and key. Changing either selects a different history; profile aliases with
+the same endpoint and key share one. The journal stores numeric timestamps
+and spend only, not the credential, gateway response, or prompts. It keeps
+up to 2,048 observations per key and prunes observations older than 90 days
+when a new observation is recorded. `aix cache clear` deletes local history,
+and `[cache] disabled = true` disables recording and reading it.
+
+Requested windows must be positive, fixed durations up to 90 days. The read
+does not contact the gateway, but aix still resolves the selected profile
+and its configured credential to identify the right local journal.
+`--history` cannot be combined with `--record`, `--refresh`, or `--max-age`.
+
 ## Gateway status
 
 `aix status` gives a one-screen overview of the selected profile, a live

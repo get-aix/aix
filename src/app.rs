@@ -144,6 +144,8 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
         }
         Command::Spend {
             profile,
+            history,
+            record,
             no_cache,
             max_age,
         } => {
@@ -152,6 +154,8 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
                 config_path,
                 json,
                 CachePolicy::from_flags(no_cache, max_age),
+                history,
+                record,
             )
             .await
         }

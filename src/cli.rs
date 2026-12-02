@@ -95,6 +95,18 @@ fn parse_duration(value: &str) -> Result<Duration, String> {
     }
 }
 
+fn parse_spend_history_window(value: &str) -> Result<u64, String> {
+    use crate::duration::{parse_litellm_duration, LiteLlmDuration};
+    match parse_litellm_duration(value) {
+        Some(LiteLlmDuration::FixedSeconds(seconds))
+            if seconds <= crate::cache::spend_history::MAX_AGE_SECONDS =>
+        {
+            Ok(seconds)
+        }
+        _ => Err("expected a positive history window of at most 90d, such as 12h or 7d".into()),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ErrorFormat {
     Text,
@@ -185,6 +197,12 @@ pub enum Command {
     Spend {
         /// Profile name (positional; overrides the global --profile flag)
         profile: Option<String>,
+        /// Show locally observed key-spend snapshots within a window (for example 7d)
+        #[arg(long, value_name = "DURATION", value_parser = parse_spend_history_window, conflicts_with_all = ["no_cache", "max_age"])]
+        history: Option<u64>,
+        /// Record the key-spend snapshot if the response is live (use --refresh to force a fetch)
+        #[arg(long, conflicts_with = "history")]
+        record: bool,
         /// Always fetch fresh data, bypassing the cache (result is still cached)
         #[arg(long, visible_alias = "refresh", conflicts_with = "max_age")]
         no_cache: bool,

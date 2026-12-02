@@ -295,7 +295,11 @@ async fn cache_is_key_scoped_secret_safe_and_legacy_records_are_refetched() {
             std::fs::read_dir(entry.path())
                 .unwrap()
                 .filter_map(Result::ok)
-                .filter(|entry| entry.file_name() != "index.json")
+                .filter(|entry| {
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    name.starts_with("key-") && name.ends_with(".json")
+                })
                 .map(|entry| entry.path())
                 .collect::<Vec<_>>()
         })
@@ -398,4 +402,139 @@ fn assert_original_summary(data: &Value, spend: f64, max_budget: Option<f64>) {
         None => assert!(data.get("max_budget").is_none(), "{data}"),
     }
     assert_eq!(data["status"], "available", "{data}");
+}
+
+#[tokio::test]
+async fn spend_history_is_local_key_scoped_and_preserves_counter_resets() {
+    let server = MockServer::start().await;
+    mount_budget(&server, native_budget(), 2).await;
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), API_KEY);
+
+    for args in [&["spend", "test"][..], &["spend", "test", "--record"][..]] {
+        assert!(invoke(&config, cache_dir.path(), args).status.success());
+        assert!(!cache_dir.path().join("spend-history").exists());
+    }
+    assert!(invoke(
+        &config,
+        cache_dir.path(),
+        &["spend", "test", "--record", "--refresh"],
+    )
+    .status
+    .success());
+    server.verify().await;
+    server.reset().await;
+    let mut after_reset = native_budget();
+    after_reset["key_spent_usd"] = json!("2.50");
+    mount_budget(&server, after_reset, 1).await;
+    assert!(invoke(
+        &config,
+        cache_dir.path(),
+        &["spend", "test", "--record", "--refresh"]
+    )
+    .status
+    .success());
+
+    let history = || {
+        invoke(
+            &config,
+            cache_dir.path(),
+            &["spend", "test", "--history", "7d", "--json"],
+        )
+    };
+    let output = history();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let payload: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(payload["command"], "spend");
+    let report = &payload["data"];
+    assert_eq!(report["coverage"], "observed_snapshots");
+    assert_eq!(report["window_secs"], 7 * 86400);
+    let snapshots = report["snapshots"].as_array().unwrap();
+    assert_eq!(snapshots.len(), 2);
+    assert_eq!(snapshots[0]["key_spent_usd"], 41.53);
+    assert_eq!(snapshots[1]["key_spent_usd"], 2.50);
+    assert!(snapshots[0]["observed_at"].as_str().unwrap().ends_with('Z'));
+    assert!(report.get("total").is_none());
+    let json = String::from_utf8_lossy(&output.stdout);
+    assert!(!json.contains(API_KEY));
+    assert!(!json.contains("private-key-id-secret"));
+    assert!(!json.contains(&server.uri()));
+
+    // Verify history made no request, even with the gateway offline afterwards.
+    server.verify().await;
+    let base_url = server.uri();
+    drop(server);
+    let output = history();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, json.as_bytes());
+
+    let other_key_dir = TempDir::new().unwrap();
+    let other_key = write_config(&other_key_dir, &base_url, "sk-unrelated");
+    let other_endpoint_dir = TempDir::new().unwrap();
+    let other_endpoint = write_config(&other_endpoint_dir, "http://127.0.0.1:1", API_KEY);
+    for unavailable in [&other_key, &other_endpoint] {
+        let output = invoke(
+            unavailable,
+            cache_dir.path(),
+            &["spend", "test", "--history", "7d", "--json"],
+        );
+        assert!(output.status.success(), "{output:?}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["data"]["coverage"], "no_snapshots");
+        assert_eq!(report["data"]["snapshots"], json!([]));
+    }
+
+    assert!(invoke(&config, cache_dir.path(), &["cache", "clear"])
+        .status
+        .success());
+    let cleared: Value = serde_json::from_slice(&history().stdout).unwrap();
+    assert_eq!(cleared["data"]["coverage"], "no_snapshots");
+}
+
+#[tokio::test]
+async fn disabling_the_cache_hides_existing_spend_history() {
+    let server = MockServer::start().await;
+    mount_budget(&server, native_budget(), 1).await;
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), API_KEY);
+    assert!(
+        invoke(&config, cache_dir.path(), &["spend", "test", "--record"])
+            .status
+            .success()
+    );
+    assert!(cache_dir.path().join("spend-history").exists());
+
+    let existing = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{existing}\n[cache]\ndisabled = true\n")).unwrap();
+    let output = invoke(
+        &config,
+        cache_dir.path(),
+        &["spend", "test", "--history", "7d", "--json"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["data"]["coverage"], "cache_disabled");
+    assert_eq!(report["data"]["snapshots"], json!([]));
+    server.verify().await;
+}
+
+#[test]
+fn spend_history_rejects_live_only_flags_and_invalid_windows() {
+    for args in [
+        vec!["spend", "--history", "7d", "--refresh"],
+        vec!["spend", "--history", "7d", "--record"],
+        vec!["spend", "--history", "7d", "--max-age", "5m"],
+        vec!["spend", "--history", "0d"],
+        vec!["spend", "--history", "91d"],
+        vec!["spend", "--history", "1mo"],
+    ] {
+        Command::cargo_bin("aix")
+            .unwrap()
+            .args(args)
+            .assert()
+            .code(2);
+    }
 }
