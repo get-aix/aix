@@ -288,6 +288,22 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             )
             .await
         }
+        Command::Route {
+            name,
+            allow_fallback,
+            refresh,
+        } => {
+            crate::commands::route::run(
+                config_path,
+                explicit_global_profile,
+                json,
+                &name,
+                allow_fallback,
+                CachePolicy::from_flags(refresh, None),
+                timeout,
+            )
+            .await
+        }
         Command::Usage {
             usage_profile,
             all_profiles,

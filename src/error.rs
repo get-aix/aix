@@ -1,5 +1,14 @@
 #[derive(Debug, thiserror::Error)]
 pub enum AixError {
+    #[error("route {name:?} is not defined")]
+    RouteNotFound { name: String },
+
+    #[error("invalid route {name:?}: {reason}")]
+    InvalidRoute { name: String, reason: &'static str },
+
+    #[error("explicit profile {profile:?} is not allowed by route {name:?}")]
+    RouteProfileNotAllowed { name: String, profile: String },
+
     #[allow(dead_code)]
     #[error("not yet implemented: {0}")]
     NotImplemented(&'static str),
@@ -495,6 +504,9 @@ impl AixError {
             | Self::InvalidBenchModels
             | Self::BenchPricingUnavailable { .. }
             | Self::BenchEstimateExceeded { .. }
+            | Self::InvalidRoute { .. }
+            | Self::RouteNotFound { .. }
+            | Self::RouteProfileNotAllowed { .. }
             | Self::NoProfile
             | Self::DuplicateLabel { .. }
             | Self::NoProfilesConfigured
@@ -591,6 +603,9 @@ impl AixError {
             Self::InvalidBenchModels => "invalid_bench_models",
             Self::BenchPricingUnavailable { .. } => "bench_pricing_unavailable",
             Self::BenchEstimateExceeded { .. } => "bench_estimate_exceeded",
+            Self::RouteNotFound { .. } => "route_not_found",
+            Self::InvalidRoute { .. } => "invalid_route",
+            Self::RouteProfileNotAllowed { .. } => "route_profile_not_allowed",
             Self::NoProfile | Self::NoInteractiveTerminal => "no_profile_selected",
             Self::SelectionCancelled => "selection_cancelled",
             Self::ChatGptAuthUnsupported

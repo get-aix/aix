@@ -32,6 +32,8 @@ pub struct Config {
     pub tools: HashMap<String, Tool>,
     #[serde(default)]
     pub run_policies: HashMap<String, RunPolicy>,
+    #[serde(default)]
+    pub routes: HashMap<String, Route>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -358,6 +360,14 @@ pub struct PromptPreset {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Route {
+    pub profiles: Vec<String>,
+    pub model: Option<String>,
+    pub min_remaining_usd: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RunPolicy {
     pub profile: Option<String>,
     pub max_duration: String,
@@ -523,6 +533,17 @@ pub(crate) fn validate_workspace_profiles(config: &Config) -> Result<(), AixErro
 }
 
 pub fn validate(config: &Config) -> Result<(), AixError> {
+    validate_with_labels(config, true)
+}
+
+/// Validate routing and profile structure without resolving dynamic labels.
+/// Route uses profile identifiers, so reading labels could unnecessarily
+/// execute secret providers belonging to unrelated profiles.
+pub(crate) fn validate_for_route(config: &Config) -> Result<(), AixError> {
+    validate_with_labels(config, false)
+}
+
+fn validate_with_labels(config: &Config, resolve_labels: bool) -> Result<(), AixError> {
     if config.profiles.is_empty() {
         return Err(AixError::NoProfilesConfigured);
     }
@@ -566,6 +587,39 @@ pub fn validate(config: &Config) -> Result<(), AixError> {
                 name: name.to_string(),
                 field: "model",
             });
+        }
+    }
+
+    let mut routes: Vec<_> = config.routes.iter().collect();
+    routes.sort_unstable_by_key(|(name, _)| *name);
+    for (name, route) in routes {
+        let invalid = |reason| AixError::InvalidRoute {
+            name: name.clone(),
+            reason,
+        };
+        if name.trim().is_empty() || route.profiles.is_empty() {
+            return Err(invalid("a nonempty name and profile list are required"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        if route
+            .profiles
+            .iter()
+            .any(|profile| !config.profiles.contains_key(profile) || !seen.insert(profile))
+        {
+            return Err(invalid("profiles must exist and cannot be repeated"));
+        }
+        if route
+            .model
+            .as_ref()
+            .is_some_and(|model| model.trim().is_empty())
+        {
+            return Err(invalid("the model cannot be blank"));
+        }
+        if route
+            .min_remaining_usd
+            .is_some_and(|amount| !amount.is_finite() || amount < 0.0)
+        {
+            return Err(invalid("the minimum budget must be finite and nonnegative"));
         }
     }
 
@@ -653,18 +707,20 @@ pub fn validate(config: &Config) -> Result<(), AixError> {
             }
         }
 
-        let effective_label: String = match &profile.label {
-            None => name.to_string(),
-            Some(dv) => dv.resolve()?,
-        };
-        if let Some(first) = seen.get(effective_label.as_str()) {
-            return Err(AixError::DuplicateLabel {
-                label: effective_label.clone(),
-                first: first.to_string(),
-                second: name.to_string(),
-            });
+        if resolve_labels {
+            let effective_label: String = match &profile.label {
+                None => name.to_string(),
+                Some(dv) => dv.resolve()?,
+            };
+            if let Some(first) = seen.get(effective_label.as_str()) {
+                return Err(AixError::DuplicateLabel {
+                    label: effective_label.clone(),
+                    first: first.to_string(),
+                    second: name.to_string(),
+                });
+            }
+            seen.insert(effective_label, name);
         }
-        seen.insert(effective_label, name);
     }
 
     let mut tool_names: Vec<_> = config.tools.keys().collect();
@@ -1856,6 +1912,7 @@ api_key = "sk-test"
             prompts: Default::default(),
             tools: Default::default(),
             run_policies: Default::default(),
+            routes: Default::default(),
         };
         load_env_files(&cfg).unwrap();
         assert_eq!(
@@ -1884,6 +1941,7 @@ api_key = "sk-test"
             prompts: Default::default(),
             tools: Default::default(),
             run_policies: Default::default(),
+            routes: Default::default(),
         };
         load_env_files(&cfg).unwrap();
         // Process env must win over file value.
@@ -1921,6 +1979,7 @@ api_key = "sk-test"
             prompts: Default::default(),
             tools: Default::default(),
             run_policies: Default::default(),
+            routes: Default::default(),
         };
         let err = load_env_files(&cfg).unwrap_err();
         assert!(matches!(err, AixError::EnvFileLoad { .. }));

@@ -331,6 +331,17 @@ pub enum Command {
         #[arg(long, requires = "execute", value_parser = parse_recommendation_cost)]
         max_estimated_usd: Option<f64>,
     },
+    /// Preview the configured profile and model for a task; never launches a tool
+    Route {
+        /// Name of the route in the central configuration
+        name: String,
+        /// Allow trying the route's explicitly configured fallback profiles
+        #[arg(long)]
+        allow_fallback: bool,
+        /// Fetch fresh catalog and budget metadata
+        #[arg(long)]
+        refresh: bool,
+    },
     /// Show locally observed usage; no upstream history is requested
     Usage {
         /// Profile name (positional; overrides the global --profile flag)
@@ -608,6 +619,7 @@ impl Command {
                 | Self::Models { .. }
                 | Self::Recommend { .. }
                 | Self::Bench { .. }
+                | Self::Route { .. }
                 | Self::Usage { .. }
                 | Self::Ask { .. }
                 | Self::Cmd { .. }
@@ -649,6 +661,7 @@ impl Command {
             Self::Models { .. } => "models",
             Self::Recommend { .. } => "recommend",
             Self::Bench { .. } => "bench",
+            Self::Route { .. } => "route",
             Self::Usage { .. } => "usage",
             Self::Ask { .. } => "ask",
             Self::Cmd { .. } => "cmd",
