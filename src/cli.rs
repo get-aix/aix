@@ -295,6 +295,9 @@ pub enum Command {
         /// Write assistant text exactly as received, without adding a trailing newline
         #[arg(long, conflicts_with = "json")]
         raw: bool,
+        /// Stream assistant text as it arrives (OpenAI-compatible SSE)
+        #[arg(long, conflicts_with = "json")]
+        stream: bool,
         /// Write model, token usage, and request duration to stderr
         #[arg(long)]
         stats: bool,

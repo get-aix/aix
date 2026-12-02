@@ -989,3 +989,128 @@ fn ask_rejects_raw_with_json_in_either_position() {
         assert!(output.stdout.is_empty());
     }
 }
+
+#[tokio::test]
+async fn ask_stream_emits_primary_choice_and_reports_usage_separately() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(header("Accept", "text/event-stream"))
+        .and(body_json(json!({
+            "model": "example-model",
+            "messages": [{ "role": "user", "content": "question" }],
+            "stream": true,
+            "stream_options": { "include_usage": true }
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            concat!(
+                ": heartbeat\r\n\r\n",
+                "data: {\"choices\":[{\"index\":1,\"delta\":{\"content\":\"ignored\"}},",
+                "{\"index\":0,\"delta\":{\"content\":\"hello \"}}]}\r\n\r\n",
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"🌍\"},\"finish_reason\":\"stop\"}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+            "text/event-stream; charset=utf-8",
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), "[models]\ndefault = \"example-model\"");
+    let output = cmd()
+        .args([
+            "--config",
+            config.to_str().unwrap(),
+            "ask",
+            "--stream",
+            "--raw",
+            "--stats",
+            "question",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, "hello 🌍".as_bytes());
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("input_tokens=1 output_tokens=2 total_tokens=3"));
+}
+
+#[tokio::test]
+async fn ask_stream_truncated_output_is_partial_and_exits_with_an_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(body_json(json!({
+            "model": "example-model",
+            "messages": [{ "role": "user", "content": "question" }],
+            "stream": true,
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
+            "text/event-stream",
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), "[models]\ndefault = \"example-model\"");
+    let output = cmd()
+        .args([
+            "--config",
+            config.to_str().unwrap(),
+            "ask",
+            "--stream",
+            "question",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(output.stdout, b"partial");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("before completion"));
+}
+
+#[test]
+fn ask_rejects_stream_with_json_in_either_position() {
+    for args in [
+        ["--json", "ask", "--stream", "question"],
+        ["ask", "--stream", "--json", "question"],
+    ] {
+        let output = cmd().args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn ask_stream_failure_does_not_log_gateway_error_content() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            "event: error\ndata: {\"error\":\"question test-secret-key private detail\"}\n\n",
+            "text/event-stream",
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), "[models]\ndefault = \"example-model\"");
+    let output = cmd()
+        .args([
+            "--config",
+            config.to_str().unwrap(),
+            "ask",
+            "--stream",
+            "question",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("streaming error"));
+    assert!(!stderr.contains("question"));
+    assert!(!stderr.contains("test-secret-key"));
+    assert!(!stderr.contains("private detail"));
+}

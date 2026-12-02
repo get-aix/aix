@@ -28,6 +28,15 @@ impl OpenAiClient {
             .map_err(TransportError::into_aix_error)
     }
 
+    pub(crate) async fn chat_completions_stream(
+        &self,
+        request: &Value,
+    ) -> Result<reqwest::Response, AixError> {
+        self.transport
+            .post_sse(CHAT_COMPLETIONS_PATH, request)
+            .await
+    }
+
     pub(crate) async fn chat_completions(&self, request: &Value) -> Result<Value, AixError> {
         self.transport
             .post_json(CHAT_COMPLETIONS_PATH, request)

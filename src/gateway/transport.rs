@@ -85,6 +85,35 @@ impl GatewayTransport {
         self.send_json(request).await
     }
 
+    pub(crate) async fn post_sse(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<reqwest::Response, AixError> {
+        let response = self
+            .authenticated(self.inner.post(self.url(path)))
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .json(body)
+            .send()
+            .await
+            .map_err(|error| AixError::HttpError(error.without_url()))?;
+        if !response.status().is_success() {
+            return Err(AixError::GatewayRequestFailed {
+                status: response.status().as_u16(),
+            });
+        }
+        let is_sse = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("text/event-stream"));
+        if !is_sse {
+            return Err(AixError::GatewayProtocolError("expected an event stream"));
+        }
+        Ok(response)
+    }
+
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.base_url)
     }

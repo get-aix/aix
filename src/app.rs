@@ -236,6 +236,7 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             system,
             files,
             raw,
+            stream,
             stats,
             prompt,
         } => {
@@ -248,6 +249,7 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
                     system,
                     files,
                     raw,
+                    stream,
                     stats,
                     prompt,
                 },

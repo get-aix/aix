@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 
+pub(crate) mod stream;
+
 #[derive(Serialize)]
 pub(crate) struct InferenceOutput {
     model: String,
@@ -63,23 +65,8 @@ pub(crate) async fn execute(
     requested_model: Option<&str>,
     messages: Vec<Value>,
 ) -> Result<InferenceOutput> {
-    config::load_env_files(cfg)?;
-    let GatewayRequestOptions { selection, timeout } = options;
-    let profile_name = resolve_profile(selection, cfg)?;
-    let profile = cfg
-        .profiles
-        .get(&profile_name)
-        .ok_or_else(|| AixError::ProfileNotFound {
-            name: profile_name.clone(),
-            available_hint: config::format_available_profiles(cfg),
-        })?;
-    let resolved_model = config::resolve_model(requested_model, cfg, profile)?;
-    let base_url = config::resolve_base_url(profile, &cfg.endpoint)?;
-    let api_key = profile.resolve_api_key()?;
-
+    let (client, resolved_model) = prepare_call(cfg, options, requested_model)?;
     let request = json!({ "model": resolved_model.clone(), "messages": messages });
-    let client =
-        OpenAiClient::with_timeout(base_url.expose_secret(), api_key.expose_secret(), timeout);
     let response = client
         .chat_completions(&request)
         .await
@@ -95,6 +82,30 @@ pub(crate) async fn execute(
     })
 }
 
+fn prepare_call(
+    cfg: &config::Config,
+    options: GatewayRequestOptions,
+    requested_model: Option<&str>,
+) -> Result<(OpenAiClient, String)> {
+    config::load_env_files(cfg)?;
+    let GatewayRequestOptions { selection, timeout } = options;
+    let profile_name = resolve_profile(selection, cfg)?;
+    let profile = cfg
+        .profiles
+        .get(&profile_name)
+        .ok_or_else(|| AixError::ProfileNotFound {
+            name: profile_name.clone(),
+            available_hint: config::format_available_profiles(cfg),
+        })?;
+    let resolved_model = config::resolve_model(requested_model, cfg, profile)?;
+    let base_url = config::resolve_base_url(profile, &cfg.endpoint)?;
+    let api_key = profile.resolve_api_key()?;
+
+    let client =
+        OpenAiClient::with_timeout(base_url.expose_secret(), api_key.expose_secret(), timeout);
+    Ok((client, resolved_model))
+}
+
 impl InferenceOutput {
     pub(crate) fn write_text(&self, trailing_newline: bool) -> Result<()> {
         let mut stdout = std::io::stdout().lock();
@@ -106,23 +117,27 @@ impl InferenceOutput {
     }
 
     pub(crate) fn print_stats(&self, elapsed: std::time::Duration) -> Result<()> {
-        fn count(value: Option<u64>) -> String {
-            value.map_or_else(|| "unavailable".into(), |value| value.to_string())
-        }
-
-        // Debug formatting escapes terminal control characters in arbitrary model IDs.
-        let mut stderr = std::io::stderr().lock();
-        writeln!(
-            stderr,
-            "aix ask: model={:?} duration_ms={} input_tokens={} output_tokens={} total_tokens={}",
-            self.model,
-            elapsed.as_millis(),
-            count(self.usage.prompt_tokens),
-            count(self.usage.completion_tokens),
-            count(self.usage.total_tokens),
-        )?;
-        Ok(())
+        print_stats(&self.model, &self.usage, elapsed)
     }
+}
+
+fn print_stats(model: &str, usage: &Usage, elapsed: std::time::Duration) -> Result<()> {
+    fn count(value: Option<u64>) -> String {
+        value.map_or_else(|| "unavailable".into(), |value| value.to_string())
+    }
+
+    // Debug formatting escapes terminal control characters in arbitrary model IDs.
+    let mut stderr = std::io::stderr().lock();
+    writeln!(
+        stderr,
+        "aix ask: model={:?} duration_ms={} input_tokens={} output_tokens={} total_tokens={}",
+        model,
+        elapsed.as_millis(),
+        count(usage.prompt_tokens),
+        count(usage.completion_tokens),
+        count(usage.total_tokens),
+    )?;
+    Ok(())
 }
 
 pub(crate) fn print_result(
