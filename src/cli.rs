@@ -356,6 +356,9 @@ pub enum Command {
         /// Stream assistant text as it arrives (OpenAI-compatible SSE)
         #[arg(long, conflicts_with = "json")]
         stream: bool,
+        /// Start a temporary line-by-line conversation; nothing is saved
+        #[arg(long, conflicts_with_all = ["json", "raw", "stream", "files"])]
+        interactive: bool,
         /// Write model, token usage, and request duration to stderr
         #[arg(long)]
         stats: bool,

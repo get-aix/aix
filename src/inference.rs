@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 
+pub(crate) mod session;
 pub(crate) mod stream;
 
 #[derive(Serialize)]
@@ -66,7 +67,15 @@ pub(crate) async fn execute(
     messages: Vec<Value>,
 ) -> Result<InferenceOutput> {
     let (client, resolved_model) = prepare_call(cfg, options, requested_model)?;
-    let request = json!({ "model": resolved_model.clone(), "messages": messages });
+    execute_prepared(&client, &resolved_model, &messages).await
+}
+
+async fn execute_prepared(
+    client: &OpenAiClient,
+    model: &str,
+    messages: &[Value],
+) -> Result<InferenceOutput> {
+    let request = json!({ "model": model, "messages": messages });
     let response = client
         .chat_completions(&request)
         .await
@@ -76,7 +85,7 @@ pub(crate) async fn execute(
         })?;
 
     Ok(InferenceOutput {
-        model: resolved_model,
+        model: model.to_owned(),
         content: assistant_content(&response)?,
         usage: Usage::from_response(&response),
     })

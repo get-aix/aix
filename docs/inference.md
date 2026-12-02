@@ -18,7 +18,7 @@ aix ask --file notes.md "Turn these notes into a concise summary"
 aix --profile work ask --model smart "Explain TCP slow start"
 ```
 
-The optional `--system TEXT` is sent as the only system message. Repeated `--file PATH` values are sent after piped stdin, in command-line order, with file boundaries that include each supplied path. If there is no instruction, non-empty piped stdin becomes the user message; file context alone requires an instruction. `aix ask` does not start an interactive chat.
+The optional `--system TEXT` is sent as the only system message. Repeated `--file PATH` values are sent after piped stdin, in command-line order, with file boundaries that include each supplied path. If there is no instruction, non-empty piped stdin becomes the user message; file context alone requires an instruction. By default, `aix ask` does not start an interactive chat.
 
 Input to `ask` and `prompt` is sent to the configured gateway. Only the instruction, non-TTY stdin, and paths passed through `--file` are read. **aix does not inspect the current project or coding harness, inspect Git state, discover neighboring files, or infer project context.** These are domain-agnostic inference commands; pipes and files are ordinary user-supplied context.
 
@@ -45,6 +45,27 @@ optional request field. Streaming does not persist any conversation.
 ```sh
 aix ask --stream "Explain TCP slow start"
 ```
+
+### Temporary conversations
+
+Use `aix ask --interactive` for a short conversation in one process. Enter one
+user message per line; optional positional text starts the first turn.
+Blank lines are ignored, and EOF (Ctrl+D in most Unix shells) ends the
+conversation. Prompts are shown on stderr only when reading a terminal.
+
+Each request sends the previous messages of this session back to the same
+configured gateway. History is kept in memory only: aix writes no session
+file and cannot resume after exit. The gateway may retain what you send
+according to its own policy. Sessions are limited to 64 KiB per input line,
+1 MiB of conversation text, and 64 turns. An input over these bounds fails
+without sending it. For one-shot mode, omit `--interactive`.
+
+```sh
+aix ask --interactive "Help me understand these build errors"
+```
+
+`--interactive` supports `--system`, `--model`, and `--stats`, but cannot be
+combined with `--file`, `--stream`, `--raw`, or `--json`.
 
 ## Reusable prompt presets
 

@@ -388,6 +388,12 @@ pub enum AixError {
     #[error("gateway request failed with HTTP {status}")]
     GatewayRequestFailed { status: u16 },
 
+    #[error("interactive ask exceeded its input or conversation limit; start a new session")]
+    AskSessionLimit,
+
+    #[error("interactive ask input is not valid UTF-8")]
+    AskSessionEncoding,
+
     #[error("HTTP request failed: {0}")]
     HttpError(#[from] reqwest::Error),
 
@@ -509,6 +515,8 @@ impl AixError {
             | Self::EmptyRunModel
             | Self::RunNotFound { .. }
             | Self::ShellExtraArgs
+            | Self::AskSessionLimit
+            | Self::AskSessionEncoding
             | Self::JsonUnsupportedCommand
             | Self::StatusAllProfileConflict
             | Self::SpendExportJsonConflict
@@ -610,6 +618,8 @@ impl AixError {
             Self::GatewayProtocolError(_) => "gateway_protocol_error",
             Self::HttpError(error) if error.is_timeout() => "gateway_timeout",
             Self::HttpError(_) => "gateway_unreachable",
+            Self::AskSessionLimit => "ask_session_limit",
+            Self::AskSessionEncoding => "ask_session_encoding",
             Self::PromptNotFound { .. } => "prompt_not_found",
             Self::RunPolicyNotFound { .. } => "policy_not_found",
             Self::RunNotFound { .. } => "run_not_found",
