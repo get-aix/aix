@@ -29,6 +29,10 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub json: bool,
 
+    /// Keep the original human-readable text instead of rich terminal output
+    #[arg(long, global = true)]
+    pub plain: bool,
+
     /// Report a failed command on stderr as text or as one JSON object
     #[arg(
         long,
@@ -910,6 +914,30 @@ mod tests {
 
         let cli = Cli::try_parse_from(["aix", "profiles", "--timeout", "5s"]).unwrap();
         assert_eq!(cli.timeout, std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn plain_is_global_but_does_not_consume_forwarded_tool_arguments() {
+        for args in [
+            ["aix", "--plain", "profiles"],
+            ["aix", "profiles", "--plain"],
+        ] {
+            assert!(Cli::try_parse_from(args).unwrap().plain);
+        }
+
+        let cli = Cli::try_parse_from(["aix", "example-tool", "--", "--plain"]).unwrap();
+        assert!(!cli.plain);
+        let Command::Tool(raw) = cli.command else {
+            panic!("expected external tool");
+        };
+        assert_eq!(raw, ["example-tool", "--", "--plain"]);
+
+        let cli = Cli::try_parse_from(["aix", "run", "--", "example-tool", "--plain"]).unwrap();
+        assert!(!cli.plain);
+        let Command::Run { args, .. } = cli.command else {
+            panic!("expected explicit run");
+        };
+        assert_eq!(args, ["example-tool", "--plain"]);
     }
 
     #[test]

@@ -2,6 +2,10 @@ use color_eyre::Result;
 use serde::Serialize;
 use std::io::Write;
 
+// The visual command changes use these shared primitives in separate PRs.
+#[allow(dead_code)]
+pub(crate) mod human;
+
 #[derive(Serialize)]
 struct JsonEnvelope<'a, T> {
     schema_version: u8,
