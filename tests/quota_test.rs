@@ -1,5 +1,6 @@
 use assert_cmd::Command;
 use assert_fs::prelude::*;
+use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 use serde_json::{json, Value};
 use wiremock::matchers::{header, method, path};
@@ -176,5 +177,63 @@ fn all_cannot_be_combined_with_a_profile() {
         ["quota", "--all", "--profile", "account"].as_slice(),
     ] {
         cli(&config).args(args).assert().failure();
+    }
+}
+
+#[test]
+fn claude_statusline_filters_metadata_and_handles_expired_windows() {
+    let absent_config = assert_fs::TempDir::new().unwrap();
+    let reset = chrono::Utc::now().timestamp() + 120;
+    let input = json!({
+        "transcript_path": "/private/never-surface-this",
+        "rate_limits": {
+            "five_hour": {"used_percentage": 23.5, "resets_at": reset},
+            "seven_day": {"used_percentage": 40, "resets_at": 1},
+            "spend_limit": {"used_percentage": 88}
+        }
+    });
+    let result = Command::cargo_bin("aix")
+        .unwrap()
+        .arg("--config")
+        .arg(absent_config.path().join("does-not-exist.toml"))
+        .args(["quota", "--claude-statusline", "--json"])
+        .write_stdin(input.to_string())
+        .assert()
+        .success();
+    let output = &result.get_output().stdout;
+    assert!(!String::from_utf8_lossy(output).contains("never-surface-this"));
+    let report: Value = serde_json::from_slice(output).unwrap();
+    assert_eq!(
+        report["data"],
+        json!({
+            "source": "claude_code_statusline",
+            "freshness": "last_provided_snapshot",
+            "five_hour": {"status": "reported", "used_percentage": 23.5, "resets_at": reset},
+            "seven_day": {"status": "unknown", "used_percentage": null, "resets_at": null}
+        })
+    );
+}
+
+#[test]
+fn claude_statusline_reports_missing_windows_and_bounds_input() {
+    let command = || {
+        let mut command = Command::cargo_bin("aix").unwrap();
+        command.args(["quota", "--claude-statusline"]);
+        command
+    };
+    command()
+        .write_stdin("{}")
+        .assert()
+        .success()
+        .stdout(contains("5-hour window: unknown"))
+        .stdout(contains("7-day window: unknown"));
+    for input in [" ".repeat(65_537), "{not-json: private}".into()] {
+        command()
+            .write_stdin(input)
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(contains("piped JSON object of at most 64 KiB"))
+            .stderr(predicates::str::is_match("private").unwrap().not());
     }
 }
