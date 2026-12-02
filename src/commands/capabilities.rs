@@ -44,6 +44,8 @@ pub(crate) fn run(
     };
     if json {
         output::print_json("capabilities", report)?;
+    } else if all && output::human::enabled() {
+        print_matrix(&report);
     } else {
         print_text(&report);
     }
@@ -140,6 +142,60 @@ impl<'a> ProfileReport<'a> {
     }
 }
 
+fn print_matrix(report: &Report<'_>) {
+    use output::human;
+    println!("Capability inventory · configuration only · no network checks");
+    let profiles_per_table = ((human::width().saturating_sub(22)) / 15).clamp(1, 8);
+    for profiles in report.profiles.chunks(profiles_per_table) {
+        let (headers, rows) = matrix_table(profiles);
+        println!("{}", human::table(&headers, &rows));
+    }
+    println!("✓ Configured · ○ Unconfigured · ◇ Runtime-dependent · ● Local");
+    println!("? Unknown · × Unsupported · — Not applicable");
+}
+
+fn matrix_table<'a>(profiles: &'a [ProfileReport<'a>]) -> (Vec<&'a str>, Vec<Vec<String>>) {
+    let labels = [
+        "Auth",
+        "Endpoint",
+        "Default model",
+        "Model discovery",
+        "Model pricing",
+        "Direct inference",
+        "Budget",
+        "Quota",
+        "Rate limits",
+        "Observed usage",
+        "Token counting",
+    ];
+    let mut headers = vec!["Capability"];
+    headers.extend(profiles.iter().map(|profile| profile.name));
+    let mut rows: Vec<_> = labels
+        .into_iter()
+        .map(|label| vec![label.to_string()])
+        .collect();
+    for profile in profiles {
+        let caps = &profile.capabilities;
+        let values = [
+            profile.auth,
+            profile.endpoint.short_display(),
+            profile.default_model.symbol(),
+            caps.model_discovery.symbol(),
+            caps.model_pricing.symbol(),
+            caps.inference.symbol(),
+            caps.budget.symbol(),
+            caps.quota.symbol(),
+            caps.rate_limits.symbol(),
+            caps.usage.symbol(),
+            caps.token_counting.symbol(),
+        ];
+        for (row, value) in rows.iter_mut().zip(values) {
+            row.push(value.to_string());
+        }
+    }
+    (headers, rows)
+}
+
 fn print_text(report: &Report<'_>) {
     println!("Capabilities from configuration (no network checks)");
     for profile in &report.profiles {
@@ -173,6 +229,18 @@ fn print_text(report: &Report<'_>) {
 }
 
 impl Availability {
+    fn symbol(self) -> &'static str {
+        match self {
+            Self::Configured => "✓",
+            Self::Unconfigured => "○",
+            Self::RuntimeDependent => "◇",
+            Self::Local => "●",
+            Self::Unknown => "?",
+            Self::NotSupported => "×",
+            Self::NotApplicable => "—",
+        }
+    }
+
     fn display(self) -> &'static str {
         match self {
             Self::Configured => "configured",
@@ -187,6 +255,15 @@ impl Availability {
 }
 
 impl EndpointSource {
+    fn short_display(self) -> &'static str {
+        match self {
+            Self::Profile => "Profile override",
+            Self::Shared => "Shared",
+            Self::Unconfigured => "○",
+            Self::NotApplicable => "—",
+        }
+    }
+
     fn display(self) -> &'static str {
         match self {
             Self::Profile => "profile override configured",
