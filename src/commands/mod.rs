@@ -17,6 +17,7 @@ pub mod profiles;
 pub mod prompt;
 pub mod run;
 pub mod runs;
+pub mod segment;
 pub mod shell;
 pub mod spend;
 pub mod status;
