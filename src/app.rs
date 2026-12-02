@@ -83,7 +83,10 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
         timeout,
     };
     match cli.command {
-        Command::Init { shell } => crate::commands::init::run(shell),
+        Command::Init {
+            shell,
+            capture_last,
+        } => crate::commands::init::run(shell, capture_last),
         Command::Use {
             profile,
             clear,

@@ -132,6 +132,9 @@ pub enum Command {
     Init {
         /// Shell to generate integration code for
         shell: Shell,
+        /// Add the opt-in Bash aix-track wrapper for session-only diagnostics
+        #[arg(long)]
+        capture_last: bool,
     },
     /// Select or clear the active shell profile
     Use {
@@ -704,8 +707,11 @@ pub struct ShellDiagnosticArgs {
     /// Explicitly read up to 16 KiB of UTF-8 data from redirected stdin
     #[arg(long)]
     pub stdin: bool,
+    /// Include the last command name and exit code explicitly recorded by aix-track
+    #[arg(long)]
+    pub last: bool,
     /// Explicit text to send to the selected gateway
-    #[arg(required_unless_present = "stdin", conflicts_with = "stdin")]
+    #[arg(required_unless_present_any = ["stdin", "last"], conflicts_with = "stdin")]
     pub text: Option<String>,
 }
 
