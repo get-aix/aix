@@ -10,6 +10,7 @@ let
       models ? { },
       workModels ? { },
       workToolConfigs ? { },
+      workspaces ? [ ],
       tools ? { },
       chatgpt ? false,
     }:
@@ -49,7 +50,7 @@ let
                   };
                 };
                 inherit models;
-                inherit tools;
+                inherit tools workspaces;
                 profiles =
                   if chatgpt then
                     {
@@ -84,8 +85,27 @@ assert
       workToolConfigs.unknown.configDir = "/tmp/unknown";
     })
   )).success;
+assert
+  !(builtins.tryEval (render {
+    workspaces = [
+      {
+        path = "~/work";
+        profile = "missing";
+      }
+    ];
+  })).success;
 {
   configured = render {
+    workspaces = [
+      {
+        path = "~/work";
+        profile = "work";
+      }
+      {
+        path = "/projects/work";
+        profile = "work";
+      }
+    ];
     models = {
       default = "gateway/model-default";
       aliases.fast = "gateway/model-fast";

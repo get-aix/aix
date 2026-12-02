@@ -96,6 +96,7 @@ shows the Home Manager form next to the TOML:
 
 | Config file | Home Manager option | Docs |
 |---|---|---|
+| `[[workspaces]]` | `programs.aix.workspaces` | [Workspace profiles](#workspace-profiles) |
 | `[models]`, `[profiles.<name>.models]` | `programs.aix.models`, `programs.aix.profiles.<name>.models` | [Model defaults and aliases](configuration.md#model-defaults-and-aliases) |
 | `auth = { type = "chatgpt" }` | `programs.aix.profiles.<name>.auth = "chatgpt"` | [ChatGPT authentication](chatgpt.md) |
 | `[prompts.<name>]` | `programs.aix.prompts` | [Reusable prompt presets](inference.md#reusable-prompt-presets) |
@@ -114,3 +115,21 @@ The authoritative option list, with types and descriptions, is
 If you use the Nix deployment with `file` secret sources pointing to
 `/run/secrets/aix/*`, those paths are safe to commit; see
 [Security notes](security.md#never-commit-real-keys).
+
+
+## Workspace profiles
+
+Set `programs.aix.workspaces` to a list of mappings whose profile names
+are defined under `programs.aix.profiles`:
+
+```nix
+programs.aix.workspaces = [
+  { path = "~/work"; profile = "work"; }
+  { path = "~/work/personal"; profile = "personal"; }
+];
+```
+
+Quote directory paths as strings so Home Manager passes them through unchanged
+rather than copying paths to the Nix store. This generates `[[workspaces]]`
+entries in the AIX config; the CLI applies its normal
+[workspace selection rules](configuration.md#workspace-profiles).

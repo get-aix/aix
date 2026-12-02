@@ -96,7 +96,7 @@
         };
 
         # `nix flake check` builds the package and validates the generated
-        # Home Manager model, tool, prompt, and run-policy config.
+        # Home Manager model, workspace, tool, prompt, and run-policy config.
         checks = {
           aix-rs = aix-rs;
           aix-home-manager-models = pkgs.runCommand "aix-home-manager-models-check" { } ''
@@ -127,6 +127,11 @@
             grep -q 'OPENAI_API_KEY' ${homeManagerConfigs.configured}
             grep -Fxq '[tools.claude]' ${homeManagerConfigs.configured}
             grep -Fxq 'api_format = "anthropic"' ${homeManagerConfigs.configured}
+            test "$(grep -Fxc '[[workspaces]]' ${homeManagerConfigs.configured})" -eq 2
+            grep -Fxq 'path = "~/work"' ${homeManagerConfigs.configured}
+            grep -Fxq 'path = "/projects/work"' ${homeManagerConfigs.configured}
+            test "$(grep -Fxc 'profile = "work"' ${homeManagerConfigs.configured})" -eq 2
+            ! grep -Fq 'workspaces' ${homeManagerConfigs.legacy}
             ! grep -q 'models' ${homeManagerConfigs.legacy}
             ! grep -q 'tools' ${homeManagerConfigs.legacy}
             grep -Fxq '[profiles.personal.auth]' ${homeManagerConfigs.chatgpt}

@@ -458,6 +458,9 @@ let
     // {
       profiles = lib.mapAttrs mkProfile cfg.profiles;
     }
+    // lib.optionalAttrs (cfg.workspaces != [ ]) {
+      workspaces = map (workspace: { inherit (workspace) path profile; }) cfg.workspaces;
+    }
     // lib.optionalAttrs (hasModelConfig cfg.models) {
       models = mkModelConfig cfg.models;
     }
@@ -496,9 +499,37 @@ in
       default = null;
       example = "work";
       description = ''
-        Profile used when --profile is absent and stdin/stdout are not both TTYs.
-        Omit to always use the interactive picker in TTY sessions.
+        Profile used when there is no explicit selection and no workspace matches.
+        Omit to leave the picker as the final fallback in interactive sessions.
       '';
+    };
+
+    workspaces = lib.mkOption {
+      default = [ ];
+      description = ''
+        Directory-to-profile mappings. aix selects the closest configured ancestor
+        before the default profile, but after an explicit selection.
+      '';
+      example = lib.literalExpression ''
+        [
+          { path = "~/work"; profile = "work"; }
+          { path = "~/work/personal"; profile = "personal"; }
+        ]
+      '';
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options = {
+            path = lib.mkOption {
+              type = lib.types.str;
+              description = "Absolute or home-relative directory path, as a string.";
+            };
+            profile = lib.mkOption {
+              type = lib.types.str;
+              description = "Name of a profile defined under programs.aix.profiles.";
+            };
+          };
+        }
+      );
     };
 
     endpoint = lib.mkOption {
@@ -666,6 +697,10 @@ in
         message = "programs.aix.profiles must define at least one profile when programs.aix.enable = true.";
       }
     ]
+    ++ map (workspace: {
+      assertion = builtins.hasAttr workspace.profile cfg.profiles;
+      message = "programs.aix.workspaces refers to undefined profile ${workspace.profile}.";
+    }) cfg.workspaces
     ++ lib.mapAttrsToList (name: profile: {
       assertion =
         if profile.auth == "chatgpt" then

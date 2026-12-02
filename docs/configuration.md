@@ -191,7 +191,8 @@ the same config. An entry only matches an existing directory and its descendants
 The closest configured ancestor wins. Paths are resolved through symlinks before
 comparison; if two configured aliases resolve to the same directory, the first
 entry wins. AIX does not read a project-local config because you change into a
-directory. The Home Manager module does not yet expose a workspace option.
+directory. Home Manager users can define the same mappings with
+[`programs.aix.workspaces`](nix.md#workspace-profiles).
 
 For commands with profile selection, the order is a positional profile (if
 supported), `--profile`, `AIX_PROFILE`, workspace, `default_profile`, and finally
