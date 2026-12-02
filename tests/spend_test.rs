@@ -756,3 +756,122 @@ async fn spend_watch_one_human_snapshot_is_immediate() {
         .success()
         .stdout(predicates::str::contains("Spend snapshot 1 ("));
 }
+
+#[tokio::test]
+async fn spend_all_deduplicates_shared_keys_without_project_totals_or_subscription_requests() {
+    let server = MockServer::start().await;
+    mount_budget(&server, native_budget(), 1).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/key/info"))
+        .and(header("Authorization", "Bearer failure-secret"))
+        .respond_with(
+            ResponseTemplate::new(403).set_body_json(json!({"error": "private-upstream-body"})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config_file = dir.child("spend-all.toml");
+    config_file
+        .write_str(&format!(
+            r#"
+[endpoint]
+base_url = "{}"
+
+[profiles.alpha]
+api_key = "{API_KEY}"
+
+[profiles.alias]
+api_key = "{API_KEY}"
+
+[profiles.broken]
+api_key = "failure-secret"
+
+[profiles.unknown]
+api_key = {{ env = "AIX_SPEND_NONEXISTENT_TEST_KEY" }}
+
+[profiles.subscription]
+auth = {{ type = "chatgpt" }}
+"#,
+            server.uri()
+        ))
+        .unwrap();
+
+    let result = invoke(
+        config_file.path(),
+        cache_dir.path(),
+        &["spend", "--all", "--json"],
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    let parsed: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(parsed["command"], "spend");
+    let data = &parsed["data"];
+    assert_eq!(data["scope"], "configured_keys");
+    assert!(data.get("total").is_none());
+    let rows = data["profiles"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    assert_eq!(
+        rows[0],
+        json!({"profile":"alias","status":"available","key_spent_usd":41.53,"key_budget_usd":100.0,"key_remaining_usd":58.47,"source":"live","fetched_at":rows[0]["fetched_at"]})
+    );
+    assert!(rows[0]["fetched_at"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(
+        rows[1],
+        json!({"profile":"alpha","status":"shared_key","primary_profile":"alias"})
+    );
+    assert_eq!(
+        rows[2],
+        json!({"profile":"broken","status":"failed","code":"gateway_auth_failed"})
+    );
+    assert_eq!(
+        rows[3],
+        json!({"profile":"subscription","status":"unsupported","code":"subscription_account"})
+    );
+    assert_eq!(
+        rows[4],
+        json!({"profile":"unknown","status":"failed","code":"secret_unavailable"})
+    );
+    for secret in [
+        API_KEY,
+        "failure-secret",
+        "private-upstream-body",
+        server.uri().as_str(),
+    ] {
+        assert!(
+            !stdout.contains(secret),
+            "unexpected sensitive field: {stdout}"
+        );
+    }
+    assert!(result.stderr.is_empty());
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+}
+
+#[test]
+fn spend_all_rejects_profile_and_history_arguments() {
+    for args in [
+        vec!["spend", "work", "--all"],
+        vec!["--profile", "work", "spend", "--all"],
+        vec!["spend", "--all", "--profile", "work"],
+        vec!["spend", "--all", "--record"],
+        vec!["spend", "--all", "--history", "7d"],
+        vec!["spend", "--all", "--forecast"],
+        vec!["spend", "--all", "--compare"],
+        vec!["spend", "--all", "--export", "csv"],
+        vec!["spend", "--all", "--watch"],
+        vec!["spend", "--all", "--publish-segment"],
+        vec!["spend", "--publish-segment", "--all"],
+    ] {
+        Command::cargo_bin("aix")
+            .unwrap()
+            .args(args)
+            .assert()
+            .code(2)
+            .stderr(predicates::str::is_match("cannot be (used|combined)").unwrap());
+    }
+}
