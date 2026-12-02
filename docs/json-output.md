@@ -175,7 +175,9 @@ are `null`, never zero or unlimited by assumption. A row is `available` if
 any key cap was reported, `unavailable` if none could be read, or
 `unsupported` if no supported route or authentication type applies.
 `subscription` is currently `unavailable` for ChatGPT profiles and
-`unsupported` for API-key profiles. See [Quota](quota.md).
+`unsupported` for API-key profiles. `quota --watch --json` emits one compact
+envelope per line, adding the 1-based `data.sample` and the RFC 3339 UTC
+`data.observed_at` timestamp. See [Quota](quota.md).
 
 `quota --codex` instead returns `source: "codex_app_server"`,
 `scope: "local_codex_login"`, `status`, optional `reason`, and `windows`.

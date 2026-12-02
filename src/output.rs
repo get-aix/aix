@@ -41,6 +41,20 @@ pub(crate) fn print_json_to<T: Serialize, W: Write>(
     Ok(())
 }
 
+pub(crate) fn print_json_line_to<T: Serialize, W: Write>(
+    command: &str,
+    data: T,
+    output: &mut W,
+) -> std::io::Result<()> {
+    let envelope = JsonEnvelope {
+        schema_version: 1,
+        command,
+        data,
+    };
+    serde_json::to_writer(&mut *output, &envelope)?;
+    output.write_all(b"\n")
+}
+
 #[derive(Serialize)]
 struct JsonErrorEnvelope<'a> {
     schema_version: u8,

@@ -123,6 +123,14 @@ fn parse_spend_watch_interval(value: &str) -> Result<Duration, String> {
     Ok(duration)
 }
 
+fn parse_quota_interval(value: &str) -> Result<Duration, String> {
+    let duration = parse_duration(value)?;
+    if !(Duration::from_secs(10)..=Duration::from_secs(3600)).contains(&duration) {
+        return Err("quota watch interval must be between 10s and 60m".into());
+    }
+    Ok(duration)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ErrorFormat {
     Text,
@@ -278,6 +286,15 @@ pub enum Command {
         /// Read the last Google Antigravity CLI status-line snapshot from piped stdin (no network)
         #[arg(long, conflicts_with_all = ["quota_profile", "all", "claude_statusline", "codex"])]
         antigravity_statusline: bool,
+        /// Repeat the read-only report until interrupted
+        #[arg(long, conflicts_with_all = ["codex", "claude_statusline", "antigravity_statusline"])]
+        watch: bool,
+        /// Pause between completed lookups (10s to 60m, defaults to 60s)
+        #[arg(long, requires = "watch", value_parser = parse_quota_interval, value_name = "DURATION")]
+        interval: Option<Duration>,
+        /// Stop after this many snapshots when watching
+        #[arg(long, requires = "watch", value_name = "N")]
+        count: Option<std::num::NonZeroU32>,
     },
     /// Show profile, gateway connectivity, and budget status
     Status {
