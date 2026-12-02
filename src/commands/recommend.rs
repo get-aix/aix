@@ -14,6 +14,8 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::time::Duration;
 
+mod display;
+
 #[derive(Serialize)]
 pub(super) struct Candidate {
     pub(super) model: String,
@@ -63,6 +65,10 @@ pub async fn run(
     let result = for_profile(&cfg, name, &criteria, policy, options.timeout).await?;
     if json {
         return output::print_json("recommend", result);
+    }
+    if output::human::enabled() {
+        print!("{}", display::render(&result, &criteria));
+        return Ok(());
     }
     println!("Profile: {}", result.profile);
     if result.candidates.is_empty() {
