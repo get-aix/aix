@@ -61,6 +61,15 @@ With `aix spend --compare --json`, `data.status` is `observed` or
 `observed_increase_usd` and `samples`. The increase is a difference between
 observed cumulative counters within one known key-budget series, not a bill.
 
+## All-profile doctor
+
+`aix doctor --all --json` returns the `doctor` envelope and a `data` object
+with `config_checks` plus a sorted `profiles` array. Each row has `name`,
+`status` (`passed`, `failed`, or `unsupported`), and its diagnostic
+`checks`. A completed report uses stdout and exits zero even with failed
+profile rows. A shared config loading failure uses stderr, an empty
+`profiles` array, and a config error exit.
+
 ## Doctor support reports
 
 `aix doctor --report --json` returns the `doctor` envelope and an allowlisted

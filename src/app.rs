@@ -231,8 +231,15 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             profile,
             tool,
             report,
+            all,
         } => {
-            if report {
+            if all {
+                // Global flags before the subcommand are propagated after Clap's conflict check.
+                if explicit_global_profile.is_some() {
+                    return Err(crate::error::AixError::DoctorAllProfileConflict.into());
+                }
+                crate::commands::doctor::diagnose_all(config_path, json, timeout).await
+            } else if report {
                 crate::commands::doctor::support_report(
                     config_path,
                     selection_for(profile, true).profile.as_deref(),

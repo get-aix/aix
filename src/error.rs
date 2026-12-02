@@ -368,6 +368,9 @@ pub enum AixError {
     #[error("`aix usage --export` cannot be combined with --json")]
     UsageExportConflict,
 
+    #[error("`aix doctor --all` cannot be used with an explicit --profile")]
+    DoctorAllProfileConflict,
+
     #[error("invalid usage date range: {reason}")]
     InvalidUsageRange { reason: String },
 
@@ -532,6 +535,7 @@ impl AixError {
             | Self::JsonUnsupportedCommand
             | Self::StatusAllProfileConflict
             | Self::SpendExportJsonConflict
+            | Self::DoctorAllProfileConflict
             | Self::InvalidUsageRange { .. }
             | Self::UsageProfileConflict
             | Self::UsageExportConflict
