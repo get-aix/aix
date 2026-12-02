@@ -357,6 +357,9 @@ aix run --tag project:my-app -- codex
 aix usage work --since 7d --export csv
 aix usage --all --group-by project --export csv
 
+# Compare equal local calendar windows
+aix usage --all --compare 7d
+
 # Stable JSON envelope
 aix usage work --json
 ```
@@ -382,6 +385,13 @@ whether a group label is known. Costs are not exported. A leading apostrophe
 protects formula-like labels in spreadsheet apps. CSV cannot be combined with
 `--json`.
 
+`--compare Nd` compares the last N local calendar dates, including today,
+with the preceding N dates using the same profile and filters. It cannot be
+combined with other date options or CSV. Today may be incomplete; totals are
+local observations, not estimates of upstream activity or full-day forecasts.
+Changes are unavailable if the scanned records are partial or unreadable.
+Token changes also require known totals in both windows.
+
 JSON output uses the shared envelope. `usage.data` contains the selected date
 range, local request/token metrics, daily and model/tool/protocol/run
 breakdowns, and billing status. A cost is shown only when observed events carry
@@ -390,7 +400,10 @@ plan usage is not treated as USD spend. The `model_filter` field is included
 when `--model` is applied. Local reports contain no prompts, secret values, or
 upstream response fields. `coverage` makes the observed-local-only scope explicit.
 With `--all`, `profile` is null; if `--group-by` is supplied, `grouped` contains
-`by` and `rows` (each with `key` and `metrics`).
+`by` and `rows` (each with `key` and `metrics`). Comparison output adds
+`comparison.previous` (the full prior period), `request_change`, and
+`total_token_change`. Changes are signed current-minus-prior values, or
+`null` when unavailable.
 
 ## Cache
 

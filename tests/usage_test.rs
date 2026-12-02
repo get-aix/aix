@@ -732,3 +732,135 @@ fn usage_csv_rejects_json_and_keeps_empty_diagnostics_out_of_csv() {
     assert_eq!(String::from_utf8_lossy(&empty.stdout).lines().count(), 1);
     assert!(String::from_utf8_lossy(&empty.stderr).contains("No local usage events"));
 }
+
+#[test]
+fn usage_compares_equal_calendar_windows_without_losing_coverage() {
+    let dir = TempDir::new().unwrap();
+    let today = Local::now().date_naive();
+    let prior = today - Duration::days(1);
+    let earlier = today - Duration::days(2);
+    for (date, id, model, input) in [
+        (
+            today,
+            "00000000-0000-4000-8000-000000000041",
+            "kept",
+            Some(5),
+        ),
+        (
+            today,
+            "00000000-0000-4000-8000-000000000042",
+            "kept",
+            Some(9),
+        ),
+        (prior, "00000000-0000-4000-8000-000000000043", "kept", None),
+        (
+            earlier,
+            "00000000-0000-4000-8000-000000000044",
+            "kept",
+            Some(8),
+        ),
+        (
+            prior,
+            "00000000-0000-4000-8000-000000000045",
+            "excluded",
+            Some(7),
+        ),
+    ] {
+        write_local_event(
+            dir.path(),
+            date,
+            LocalEventFixture {
+                event_id: id,
+                profile: "personal",
+                tool: "codex",
+                run_id: None,
+                model: Some(model),
+                protocol: "openai_responses",
+                outcome: "succeeded",
+                input_total: input,
+                input_uncached: input,
+                cache_read: None,
+                cache_write: None,
+                output: Some(1),
+                total: input.map(|count| count + 1),
+            },
+        );
+    }
+
+    let report = || {
+        let output = Command::cargo_bin("aix")
+            .unwrap()
+            .args([
+                "usage",
+                "--all",
+                "--compare",
+                "1d",
+                "--model",
+                "kept",
+                "--group-by",
+                "model",
+                "--json",
+            ])
+            .env("AIX_STATE_DIR", dir.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let observed = report();
+    let data = &observed["data"];
+    let earlier = &data["comparison"]["previous"];
+    assert_eq!(data["start_date"], today.to_string());
+    assert_eq!(data["end_date"], today.to_string());
+    assert_eq!(data["metrics"]["request_count"], 2);
+    assert_eq!(earlier["start_date"], prior.to_string());
+    assert_eq!(earlier["end_date"], prior.to_string());
+    assert_eq!(earlier["metrics"]["request_count"], 1);
+    assert_eq!(earlier["grouped"]["rows"][0]["key"], "kept");
+    assert_eq!(data["comparison"]["request_change"], 1);
+    assert_eq!(data["comparison"]["total_token_change"], Value::Null);
+
+    let utc_prior = prior
+        .and_hms_opt(12, 0, 0)
+        .unwrap()
+        .and_local_timezone(Local)
+        .single()
+        .unwrap()
+        .with_timezone(&Utc)
+        .date_naive();
+    let bad = dir
+        .path()
+        .join("usage/events")
+        .join(utc_prior.to_string())
+        .join("00000000-0000-4000-8000-000000000046.json");
+    std::fs::write(bad, "bad fixture").unwrap();
+    let partial = report();
+    assert_eq!(
+        partial["data"]["comparison"]["previous"]["status"],
+        "partial"
+    );
+    assert_eq!(partial["data"]["comparison"]["request_change"], Value::Null);
+}
+
+#[test]
+fn usage_comparison_rejects_conflicting_or_invalid_options() {
+    for args in [
+        vec!["--compare", "0d"],
+        vec!["--compare", "1m"],
+        vec!["--compare", "999999999999999d"],
+        vec!["--compare", "1d", "--since", "2d"],
+        vec!["--compare", "1d", "--export", "csv"],
+    ] {
+        Command::cargo_bin("aix")
+            .unwrap()
+            .args(["usage", "--all"])
+            .args(args)
+            .assert()
+            .code(2)
+            .stderr(predicates::str::contains("--compare"));
+    }
+}

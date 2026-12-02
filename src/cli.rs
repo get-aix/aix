@@ -324,6 +324,9 @@ pub enum Command {
         /// Export the local usage report for import into a spreadsheet
         #[arg(long, value_enum)]
         export: Option<UsageExport>,
+        /// Compare the last N local calendar days with the preceding N days (for example 7d)
+        #[arg(long, value_name = "DURATION", conflicts_with_all = ["since", "start", "end", "export"])]
+        compare: Option<String>,
         #[command(flatten)]
         date_range: UsageRangeArgs,
         /// Filter usage to an exact model ID

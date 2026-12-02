@@ -20,6 +20,7 @@ pub struct UsageOptions {
     pub all_profiles: bool,
     pub group_by: Option<UsageGroupBy>,
     pub export: Option<UsageExport>,
+    pub compare: Option<String>,
     pub date_range: UsageRangeArgs,
     pub model_filter: Option<String>,
     pub protocol_filter: Option<String>,
@@ -35,6 +36,7 @@ pub async fn run(command: UsageOptions) -> Result<()> {
         all_profiles,
         group_by,
         export,
+        compare,
         date_range,
         model_filter,
         protocol_filter,
@@ -42,7 +44,13 @@ pub async fn run(command: UsageOptions) -> Result<()> {
         run_filter,
     } = command;
     let GatewayRequestOptions { selection, .. } = request;
-    let range = range::UsageRange::from_args(&date_range, Local::now().date_naive())?;
+    let today = Local::now().date_naive();
+    let (range, prior_range) = if let Some(window) = compare {
+        let (current, prior) = range::UsageRange::comparison(&window, today)?;
+        (current, Some(prior))
+    } else {
+        (range::UsageRange::from_args(&date_range, today)?, None)
+    };
     let (profile_name, is_chatgpt) = if all_profiles {
         (None, false)
     } else {
@@ -66,34 +74,40 @@ pub async fn run(command: UsageOptions) -> Result<()> {
         )
     };
 
-    let (start_unix_ms, end_unix_ms) = range.local_unix_millis_bounds()?;
-    let filter = UsageEventFilter {
-        start_unix_ms,
-        end_unix_ms,
-        profile: profile_name.clone(),
-        logical_tool_name: tool_filter,
-        model: model_filter.clone(),
-        protocol: protocol_filter,
-        run_id: run_filter,
-    };
-    let (events, storage_unavailable, scan_incomplete) =
-        match UsageStore::from_environment().and_then(|store| store.scan_events(&filter)) {
-            Ok(scan) => (scan.events, false, scan.incomplete),
-            Err(_) => (Vec::new(), true, false),
+    let report_for = |range: range::UsageRange| -> Result<_> {
+        let (start_unix_ms, end_unix_ms) = range.local_unix_millis_bounds()?;
+        let filter = UsageEventFilter {
+            start_unix_ms,
+            end_unix_ms,
+            profile: profile_name.clone(),
+            logical_tool_name: tool_filter.clone(),
+            model: model_filter.clone(),
+            protocol: protocol_filter.clone(),
+            run_id: run_filter.clone(),
         };
-    let local_report = local::LocalUsageReport::from_events(
-        events,
-        local::LocalUsageContext {
-            start_date: range.start,
-            end_date: range.end,
-            profile: profile_name,
-            is_chatgpt,
-            group_by,
-            storage_unavailable,
-            scan_incomplete,
-            model_filter,
-        },
-    );
+        let (events, storage_unavailable, scan_incomplete) =
+            match UsageStore::from_environment().and_then(|store| store.scan_events(&filter)) {
+                Ok(scan) => (scan.events, false, scan.incomplete),
+                Err(_) => (Vec::new(), true, false),
+            };
+        Ok(local::LocalUsageReport::from_events(
+            events,
+            local::LocalUsageContext {
+                start_date: range.start,
+                end_date: range.end,
+                profile: profile_name.clone(),
+                is_chatgpt,
+                group_by,
+                storage_unavailable,
+                scan_incomplete,
+                model_filter: model_filter.clone(),
+            },
+        ))
+    };
+    let mut local_report = report_for(range)?;
+    if let Some(prior) = prior_range {
+        local_report.compare_with(report_for(prior)?);
+    }
 
     if matches!(export, Some(UsageExport::Csv)) {
         local_report.print_csv()?;

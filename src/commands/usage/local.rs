@@ -1,9 +1,11 @@
+mod comparison;
 mod csv;
 
 use super::grouped::{self, GroupedUsage};
 use crate::cli::UsageGroupBy;
 use crate::usage_event::{LocalUsageEvent, UsageCompleteness, UsageOutcome};
 use chrono::{DateTime, Local, NaiveDate, Utc};
+use comparison::Comparison;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -24,6 +26,8 @@ pub(super) struct LocalUsageReport {
     billing: LocalBilling,
     #[serde(skip_serializing_if = "Option::is_none")]
     grouped: Option<GroupedUsage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comparison: Option<Comparison>,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -284,6 +288,7 @@ impl LocalUsageReport {
             runs,
             billing,
             grouped,
+            comparison: None,
             message,
             model_filter,
         }
@@ -353,6 +358,9 @@ impl LocalUsageReport {
             LocalBillingStatus::Unavailable => println!("  Spend           unavailable"),
         }
 
+        if let Some(comparison) = &self.comparison {
+            comparison.print_human();
+        }
         if let Some(grouped) = &self.grouped {
             grouped.print_human();
             return;

@@ -22,7 +22,7 @@ impl UsageRange {
 
         match (since, start, end) {
             (Some(since), None, None) => {
-                let days = parse_since(since)?;
+                let days = parse_days(since, "--since")?;
                 let start = today
                     .checked_sub_days(Days::new(days - 1))
                     .ok_or_else(|| invalid_range("the requested --since range is too large"))?;
@@ -47,6 +47,28 @@ impl UsageRange {
                 "--since cannot be combined with --start or --end",
             )),
         }
+    }
+
+    pub(super) fn comparison(value: &str, today: NaiveDate) -> Result<(Self, Self), AixError> {
+        let days = parse_days(value, "--compare")?;
+        let too_large = || invalid_range("the requested --compare range is too large");
+        let current_start = today
+            .checked_sub_days(Days::new(days - 1))
+            .ok_or_else(too_large)?;
+        let prior_end = current_start.pred_opt().ok_or_else(too_large)?;
+        let prior_start = prior_end
+            .checked_sub_days(Days::new(days - 1))
+            .ok_or_else(too_large)?;
+        Ok((
+            Self {
+                start: current_start,
+                end: today,
+            },
+            Self {
+                start: prior_start,
+                end: prior_end,
+            },
+        ))
     }
 
     pub(super) fn local_unix_millis_bounds(self) -> Result<(u64, u64), AixError> {
@@ -76,22 +98,23 @@ fn local_midnight(date: NaiveDate) -> Result<chrono::DateTime<Local>, AixError> 
         .ok_or_else(|| invalid_range("a date boundary cannot be represented in the local timezone"))
 }
 
-fn parse_since(value: &str) -> Result<u64, AixError> {
+fn parse_days(value: &str, option: &str) -> Result<u64, AixError> {
+    let bad_format = || {
+        invalid_range(&format!(
+            "{option} must be a positive whole-day duration such as 7d"
+        ))
+    };
     let Some(days) = value.strip_suffix('d') else {
-        return Err(invalid_range(
-            "--since must be a positive whole-day duration such as 7d",
-        ));
+        return Err(bad_format());
     };
     if days.is_empty() || !days.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(invalid_range(
-            "--since must be a positive whole-day duration such as 7d",
-        ));
+        return Err(bad_format());
     }
     let days = days
         .parse::<u64>()
-        .map_err(|_| invalid_range("--since day count is too large"))?;
+        .map_err(|_| invalid_range(&format!("{option} day count is too large")))?;
     if days == 0 {
-        return Err(invalid_range("--since must be greater than 0d"));
+        return Err(invalid_range(&format!("{option} must be greater than 0d")));
     }
     Ok(days)
 }
