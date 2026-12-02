@@ -115,6 +115,14 @@ fn parse_status_watch_interval(value: &str) -> Result<Duration, String> {
     Ok(interval)
 }
 
+fn parse_spend_watch_interval(value: &str) -> Result<Duration, String> {
+    let duration = parse_duration(value)?;
+    if !(Duration::from_secs(10)..=Duration::from_secs(3600)).contains(&duration) {
+        return Err("spend watch interval must be between 10s and 60m".into());
+    }
+    Ok(duration)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ErrorFormat {
     Text,
@@ -231,6 +239,15 @@ pub enum Command {
         /// Export local snapshots on stdout (defaults to the most recent 7d)
         #[arg(long, value_enum, conflicts_with_all = ["record", "forecast", "compare", "no_cache", "max_age", "json"])]
         export: Option<SpendExportFormat>,
+        /// Repeat the live budget report until interrupted; never record history
+        #[arg(long, conflicts_with_all = ["history", "forecast", "compare", "export", "record", "no_cache", "max_age"])]
+        watch: bool,
+        /// Pause between completed lookups (10s to 60m, defaults to 60s)
+        #[arg(long, requires = "watch", value_parser = parse_spend_watch_interval, value_name = "DURATION")]
+        interval: Option<Duration>,
+        /// Stop after this many snapshots when watching
+        #[arg(long, requires = "watch", value_name = "N")]
+        count: Option<std::num::NonZeroU32>,
         /// Always fetch fresh data, bypassing the cache (result is still cached)
         #[arg(long, visible_alias = "refresh", conflicts_with = "max_age")]
         no_cache: bool,

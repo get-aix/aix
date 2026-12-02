@@ -14,6 +14,9 @@ use std::path::PathBuf;
 mod forecast;
 mod history;
 pub(crate) mod report;
+mod watch;
+
+pub(crate) use watch::WatchOptions;
 
 pub(crate) enum Mode {
     Current { record: bool, policy: CachePolicy },
@@ -21,6 +24,7 @@ pub(crate) enum Mode {
     Csv { window_secs: u64 },
     Forecast,
     Compare,
+    Watch(WatchOptions),
 }
 
 pub async fn run(
@@ -81,6 +85,18 @@ pub async fn run(
         }
         Mode::Forecast => return forecast::run(&cache, base_url, api_key, profile, json),
         Mode::Compare => return forecast::compare(&cache, base_url, api_key, profile, json),
+        Mode::Watch(options) => {
+            return watch::run(
+                &cfg.endpoint,
+                base_url,
+                api_key,
+                &profile,
+                timeout,
+                json,
+                options,
+            )
+            .await;
+        }
     };
 
     // A gateway without the native budget endpoint is a capability gap, not a

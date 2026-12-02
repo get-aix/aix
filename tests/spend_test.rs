@@ -633,3 +633,126 @@ async fn spend_forecast_uses_only_recorded_key_budget_and_reads_locally() {
     assert!(rows[3].ends_with("Z,41.53"));
     assert!(!csv.contains(API_KEY));
 }
+
+#[tokio::test]
+async fn spend_watch_retries_unavailable_metadata_without_persisting_and_emits_ndjson() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+    use wiremock::Request;
+
+    let server = MockServer::start().await;
+    let counter = Arc::new(AtomicUsize::new(0));
+    let calls = Arc::clone(&counter);
+    Mock::given(method("GET"))
+        .and(path("/v1/key/info"))
+        .and(header("Authorization", format!("Bearer {API_KEY}")))
+        .respond_with(move |_: &Request| {
+            if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                ResponseTemplate::new(503).set_body_string(API_KEY)
+            } else {
+                ResponseTemplate::new(200).set_body_json(native_budget())
+            }
+        })
+        .expect(2)
+        .mount(&server)
+        .await;
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), API_KEY);
+    let started = Instant::now();
+    let result = Command::cargo_bin("aix")
+        .unwrap()
+        .env("AIX_CACHE_DIR", cache_dir.path())
+        .arg("--config")
+        .arg(&config)
+        .args([
+            "spend",
+            "test",
+            "--watch",
+            "--interval",
+            "10s",
+            "--count",
+            "2",
+            "--json",
+        ])
+        .timeout(Duration::from_secs(30))
+        .assert()
+        .success();
+
+    let stdout = std::str::from_utf8(&result.get_output().stdout).unwrap();
+    assert!(!stdout.contains(API_KEY));
+    assert!(!stdout.contains("raw-server-key-secret"));
+    assert!(!stdout.contains(&server.uri()));
+    let reports: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(counter.load(Ordering::Relaxed), 2);
+    assert!(started.elapsed() >= Duration::from_secs(10));
+    assert!(std::fs::read_dir(cache_dir.path())
+        .unwrap()
+        .next()
+        .is_none());
+    for (index, row) in reports.iter().enumerate() {
+        assert_eq!(row["schema_version"], 1);
+        assert_eq!(row["command"], "spend");
+        assert_eq!(row["data"]["sample"], index + 1);
+        assert!(
+            chrono::DateTime::parse_from_rfc3339(row["data"]["observed_at"].as_str().unwrap())
+                .is_ok()
+        );
+    }
+    assert_eq!(reports[0]["data"]["status"], "unavailable");
+    assert_eq!(reports[0]["data"]["error_code"], "gateway_http_error");
+    assert_eq!(reports[0]["data"]["cache"]["source"], "none");
+    assert!(reports[0]["data"].get("spend").is_none());
+    assert_eq!(reports[1]["data"]["status"], "available");
+    assert_original_summary(&reports[1]["data"], 8.0, Some(20.0));
+    assert_eq!(reports[1]["data"]["cache"]["source"], "live");
+}
+
+#[test]
+fn spend_watch_rejects_unscoped_or_conflicting_options() {
+    for args in [
+        ["spend", "test", "--interval", "10s"].as_slice(),
+        ["spend", "test", "--count", "1"].as_slice(),
+        ["spend", "test", "--watch", "--interval", "9999ms"].as_slice(),
+        ["spend", "test", "--watch", "--count", "0"].as_slice(),
+        ["spend", "test", "--watch", "--history", "7d"].as_slice(),
+        ["spend", "test", "--watch", "--forecast"].as_slice(),
+        ["spend", "test", "--watch", "--compare"].as_slice(),
+        ["spend", "test", "--watch", "--export", "csv"].as_slice(),
+        ["spend", "test", "--watch", "--record"].as_slice(),
+        ["spend", "test", "--watch", "--refresh"].as_slice(),
+        ["spend", "test", "--watch", "--max-age", "5m"].as_slice(),
+    ] {
+        Command::cargo_bin("aix")
+            .unwrap()
+            .args(args)
+            .timeout(std::time::Duration::from_secs(2))
+            .assert()
+            .code(2)
+            .stderr(predicates::str::starts_with("error:"));
+    }
+}
+
+#[tokio::test]
+async fn spend_watch_one_human_snapshot_is_immediate() {
+    let server = MockServer::start().await;
+    mount_budget(&server, native_budget(), 1).await;
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config = write_config(&dir, &server.uri(), API_KEY);
+    Command::cargo_bin("aix")
+        .unwrap()
+        .env("AIX_CACHE_DIR", cache_dir.path())
+        .arg("--config")
+        .arg(config)
+        .args(["spend", "test", "--watch", "--count", "1"])
+        .timeout(std::time::Duration::from_secs(5))
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("Spend snapshot 1 ("));
+}

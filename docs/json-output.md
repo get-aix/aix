@@ -2,7 +2,7 @@
 
 The global `--json` flag is currently supported by `current`, `segment`, `profiles`, `policies`, `policy`, `spend`, `models`, `status`, `doctor`, `gate`, `usage`, `ask`, `cmd`, `fix`, `explain`, `prompt`, `runs`, and `auth status`. It can appear before or after the command. Existing JSON forms remain supported. Other commands with their own output options, such as `aix env --format json`, keep those existing formats; using the global `--json` flag with an unsupported command is a validation error.
 
-JSON mode writes exactly one JSON document to stdout on success. Errors and diagnostics go to stderr, and a failed JSON command leaves stdout empty; `doctor` sends its failed-check report to stderr so callers can inspect the findings there. The envelope is owned by `aix`:
+JSON mode writes exactly one JSON document to stdout on success unless a watch mode explicitly documents newline-delimited output. Errors and diagnostics go to stderr, and a failed JSON command leaves stdout empty; `doctor` sends its failed-check report to stderr so callers can inspect the findings there. The envelope is owned by `aix`:
 
 ```json
 {
@@ -147,6 +147,14 @@ object without the summary, profile, fingerprint, or gateway fields.
 
 Gateway-reported budget exhaustion uses exit code `6`; failed JSON commands
 leave stdout empty and report the error on stderr.
+
+### Spend watch snapshots
+
+`aix spend --watch --json` emits one compact JSON envelope per completed
+snapshot, adding the 1-based `data.sample` and RFC 3339 UTC
+`data.observed_at`. An unavailable snapshot may additionally contain a
+redacted `data.error_code`; it does not print the upstream error body.
+See [Watch current spend](gateway.md#watch-current-spend).
 
 ## Detailed models
 

@@ -155,6 +155,9 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             forecast,
             compare,
             export,
+            watch,
+            interval,
+            count,
             no_cache,
             max_age,
         } => {
@@ -174,6 +177,11 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
                 Mode::Forecast
             } else if compare {
                 Mode::Compare
+            } else if watch {
+                Mode::Watch(crate::commands::spend::WatchOptions {
+                    interval: interval.unwrap_or(std::time::Duration::from_secs(60)),
+                    count,
+                })
             } else {
                 Mode::Current {
                     record,
