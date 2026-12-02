@@ -25,7 +25,7 @@ positional argument; see [Global options](#global-options) for how a profile is 
 | `aix spend [PROFILE] --history 7d` | Read locally observed key-spend snapshots | [Spend history](gateway.md#spend-history) |
 | `aix status [PROFILE\|--all]` | Profile, gateway connectivity, and budget overview | [Gateway status](gateway.md#gateway-status) |
 | `aix doctor [PROFILE] [--tool NAME]` | Read-only diagnostics for config, secrets, gateway, cache | [Diagnostics](gateway.md#diagnostics) |
-| `aix usage [PROFILE]` | Locally observed request and token usage | [Local usage](gateway.md#local-usage) |
+| `aix usage [PROFILE\|--all] [--group-by DIMENSION]` | Locally observed request and token usage | [Local usage](gateway.md#local-usage) |
 | `aix auth login\|status\|logout [PROFILE]` | Manage ChatGPT sign-in for a profile | [ChatGPT authentication](chatgpt.md) |
 | `aix config path` / `aix config validate` | Print the config path or validate the config | [Configuration](configuration.md#config-path-resolution) |
 | `aix cache clear` | Delete cached gateway responses | [Cache](gateway.md#clearing-the-cache) |

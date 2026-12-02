@@ -265,7 +265,14 @@ pub enum Command {
     /// Show locally observed usage; no upstream history is requested
     Usage {
         /// Profile name (positional; overrides the global --profile flag)
-        profile: Option<String>,
+        #[arg(value_name = "PROFILE")]
+        usage_profile: Option<String>,
+        /// Include all profiles in the local event store, bypassing profile selection
+        #[arg(long = "all")]
+        all_profiles: bool,
+        /// Focus the report on one locally recorded dimension
+        #[arg(long, value_enum)]
+        group_by: Option<UsageGroupBy>,
         #[command(flatten)]
         date_range: UsageRangeArgs,
         /// Filter usage to an exact model ID
@@ -406,6 +413,15 @@ pub enum UpgradeAction {
 pub enum UpgradeChannel {
     Stable,
     Nightly,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageGroupBy {
+    Model,
+    Tool,
+    Profile,
+    Project,
 }
 
 #[derive(Args, Default)]

@@ -212,16 +212,23 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             .await
         }
         Command::Usage {
-            profile,
+            usage_profile,
+            all_profiles,
+            group_by,
             date_range,
             model,
             protocol,
             tool,
             run_id,
         } => {
+            if all_profiles && (usage_profile.is_some() || explicit_global_profile.is_some()) {
+                return Err(crate::error::AixError::UsageProfileConflict.into());
+            }
             crate::commands::usage::run(crate::commands::usage::UsageOptions {
-                request: request_options_for(profile),
+                request: request_options_for(usage_profile),
                 config_path,
+                all_profiles,
+                group_by,
                 json,
                 date_range,
                 model_filter: model,
