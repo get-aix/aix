@@ -1,3 +1,5 @@
+pub mod codex;
+
 use crate::commands::env::resolve_profile;
 use crate::commands::GatewayRequestOptions;
 use crate::config;

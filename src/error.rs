@@ -422,6 +422,9 @@ pub enum AixError {
     #[error("`aix quota --all` cannot be combined with `--profile`")]
     QuotaAllProfileConflict,
 
+    #[error("quota --codex reads the local Codex login and cannot be combined with --profile")]
+    QuotaCodexProfileConflict,
+
     #[error("invalid usage date range: {reason}")]
     InvalidUsageRange { reason: String },
 
@@ -604,6 +607,7 @@ impl AixError {
             | Self::TaskInputExecutableNotFound
             | Self::TaskInputInvalidText
             | Self::QuotaAllProfileConflict
+            | Self::QuotaCodexProfileConflict
             | Self::InvalidUsageRange { .. }
             | Self::UsageProfileConflict
             | Self::UsageExportConflict

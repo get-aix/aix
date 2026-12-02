@@ -269,6 +269,9 @@ pub enum Command {
         /// Query all configured profiles
         #[arg(long, conflicts_with = "quota_profile")]
         all: bool,
+        /// Read ChatGPT quota from the existing local Codex login (not an AIX profile)
+        #[arg(long, conflicts_with_all = ["quota_profile", "all"])]
+        codex: bool,
     },
     /// Show profile, gateway connectivity, and budget status
     Status {
