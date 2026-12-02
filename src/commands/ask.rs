@@ -10,6 +10,7 @@ pub(crate) struct Options {
     pub(crate) system: Option<String>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) raw: bool,
+    pub(crate) stream: bool,
     pub(crate) stats: bool,
     pub(crate) prompt: Option<String>,
 }
@@ -29,6 +30,21 @@ pub async fn run(
     let request_options = inference::prepare_request_options(&cfg, request_options)?;
     let messages = inference::collect_messages(options.system, options.prompt, &options.files)?;
     let started = Instant::now();
+    if options.stream {
+        let result = inference::stream::execute(
+            &cfg,
+            request_options,
+            options.model.as_deref(),
+            messages,
+            !options.raw,
+            options.stats,
+        )
+        .await?;
+        if options.stats {
+            result.print_stats(started.elapsed())?;
+        }
+        return Ok(());
+    }
     let result =
         inference::execute(&cfg, request_options, options.model.as_deref(), messages).await?;
     if options.stats {

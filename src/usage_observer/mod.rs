@@ -1,5 +1,5 @@
 mod json_usage;
-mod sse;
+pub(crate) mod sse;
 
 #[allow(dead_code)]
 pub(crate) mod anthropic;

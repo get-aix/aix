@@ -35,6 +35,17 @@ aix ask --raw --stats "Output only the identifier" > identifier.txt
 aix ask --json --stats "Summarize this request" | jq '.data.content'
 ```
 
+Use `aix ask --stream` to print text deltas immediately from an
+OpenAI-compatible event stream. It works with `--raw`, but not with `--json`.
+A failed stream may already have written partial text to stdout; scripts should
+check the exit status. With `--stats`, aix asks for usage using
+`stream_options.include_usage`; omit `--stats` if the gateway rejects that
+optional request field. Streaming does not persist any conversation.
+
+```sh
+aix ask --stream "Explain TCP slow start"
+```
+
 ## Reusable prompt presets
 
 Define named instructions under `[prompts.<name>]` to reuse them with `aix prompt`:

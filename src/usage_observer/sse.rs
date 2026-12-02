@@ -17,6 +17,7 @@ pub(crate) struct SseDecoder {
     line_overflow: bool,
     discard_event: bool,
     skip_lf: bool,
+    discarded: bool,
 }
 
 impl SseDecoder {
@@ -44,6 +45,10 @@ impl SseDecoder {
             self.process_line(&mut observe);
         }
         self.dispatch(&mut observe);
+    }
+
+    pub(crate) fn discarded(&self) -> bool {
+        self.discarded
     }
 
     fn process_line(&mut self, observe: &mut impl FnMut(SseFrame)) {
@@ -94,6 +99,7 @@ impl SseDecoder {
     }
 
     fn dispatch(&mut self, observe: &mut impl FnMut(SseFrame)) {
+        self.discarded |= self.discard_event;
         if !self.discard_event && self.saw_data_line {
             observe(SseFrame {
                 event: self.event.take(),
