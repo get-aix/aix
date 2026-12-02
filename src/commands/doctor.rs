@@ -8,7 +8,7 @@ pub(crate) use all::run as diagnose_all;
 pub(crate) use support::run as support_report;
 
 use self::failure::{budget_failure, gateway_failure, safe_load_failure, safe_validation_failure};
-use self::report::{print_human, DoctorOutput, DoctorReport};
+use self::report::{DoctorOutput, DoctorReport};
 use crate::cache::Cache;
 use crate::commands::GatewayRequestOptions;
 use crate::config::{self, CacheConfig, Config, Profile};
@@ -39,14 +39,18 @@ pub async fn run(
         } else {
             output::print_json("doctor", data)?;
         }
+    } else if failed {
+        report::print_command(
+            &report.checks,
+            &mut std::io::stderr().lock(),
+            crate::output::human::enabled_stderr(),
+        )?;
     } else {
-        if failed {
-            let mut stderr = std::io::stderr().lock();
-            print_human(&report.checks, &mut stderr)?;
-        } else {
-            let mut stdout = std::io::stdout().lock();
-            print_human(&report.checks, &mut stdout)?;
-        }
+        report::print_command(
+            &report.checks,
+            &mut std::io::stdout().lock(),
+            crate::output::human::enabled(),
+        )?;
     }
 
     match report.failure_category {

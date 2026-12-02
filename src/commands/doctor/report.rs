@@ -1,5 +1,6 @@
 use super::failure::CheckFailure;
 use crate::error::DoctorFailureCategory;
+use crate::output::human;
 use serde::Serialize;
 use std::io::{self, Write};
 
@@ -117,6 +118,73 @@ enum CheckStatus {
     Fail,
     Skipped,
     NotApplicable,
+}
+
+pub(super) fn print_command(
+    checks: &[DoctorCheck],
+    output: &mut impl Write,
+    visual: bool,
+) -> io::Result<()> {
+    if visual {
+        writeln!(output, "Diagnostics")?;
+        print_visual(checks, output)
+    } else {
+        print_human(checks, output)
+    }
+}
+
+pub(super) fn print_visual(checks: &[DoctorCheck], output: &mut impl Write) -> io::Result<()> {
+    let sections = ["Configuration", "Credentials", "Gateway", "Tools", "Other"];
+    let mut totals = [0; 4];
+    for section in sections {
+        let group: Vec<_> = checks
+            .iter()
+            .filter(|check| section_for(check.name) == section)
+            .collect();
+        if group.is_empty() {
+            continue;
+        }
+        writeln!(output, "{section}")?;
+        for (index, check) in group.iter().enumerate() {
+            let branch = if index + 1 == group.len() {
+                "└─"
+            } else {
+                "├─"
+            };
+            let (category, status) = match check.status {
+                CheckStatus::Pass => (0, "✓ Pass"),
+                CheckStatus::Fail => (1, "× Fail"),
+                CheckStatus::Skipped => (2, "— Skip"),
+                CheckStatus::NotApplicable => (3, "— N/A"),
+            };
+            totals[category] += 1;
+            let duration = check
+                .duration_ms
+                .map_or_else(String::new, |ms| format!(" · {ms} ms"));
+            writeln!(
+                output,
+                "{branch} {status} · {}: {}{duration}",
+                check.name.replace('_', " "),
+                human::sanitize(&check.message),
+            )?;
+        }
+    }
+    let [passed, failed, skipped, na] = totals;
+    writeln!(
+        output,
+        "{passed} passed · {failed} failed · {skipped} skipped · {na} not applicable"
+    )
+}
+
+fn section_for(name: &str) -> &'static str {
+    match name {
+        "config_discovery" | "config_loading" | "config_validation" | "profile_selection"
+        | "cache_directory" => "Configuration",
+        "api_key" | "base_url" => "Credentials",
+        "gateway_auth" | "model_discovery" | "budget_info" => "Gateway",
+        "tool_executable" | "tool_config_dir" => "Tools",
+        _ => "Other",
+    }
 }
 
 pub(super) fn print_human(checks: &[DoctorCheck], output: &mut impl Write) -> io::Result<()> {
