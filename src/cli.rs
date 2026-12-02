@@ -174,6 +174,14 @@ pub enum Command {
         #[arg(long, value_enum, default_value_t = SegmentFormat::Compact)]
         format: SegmentFormat,
     },
+    /// Show configured and runtime-dependent capabilities without contacting gateways
+    Capabilities {
+        /// Profile to inspect (overrides the global --profile flag)
+        profile_name: Option<String>,
+        /// Show capabilities across all configured profiles
+        #[arg(long, conflicts_with = "profile_name")]
+        all: bool,
+    },
     /// List available profiles
     Profiles,
     /// List configured run policies
@@ -691,6 +699,7 @@ impl Command {
             Self::Current { .. }
                 | Self::Segment { .. }
                 | Self::Profiles
+                | Self::Capabilities { .. }
                 | Self::Policies
                 | Self::Policy { .. }
                 | Self::Spend { .. }
@@ -724,6 +733,7 @@ impl Command {
             Self::Current { .. } => "current",
             Self::Segment { .. } => "segment",
             Self::Profiles => "profiles",
+            Self::Capabilities { .. } => "capabilities",
             Self::Policies => "policies",
             Self::Policy { .. } => "policy show",
             Self::Env { .. } => "env",

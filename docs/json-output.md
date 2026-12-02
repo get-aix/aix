@@ -1,6 +1,6 @@
 # JSON output and exit codes
 
-The global `--json` flag is currently supported by `current`, `segment`, `profiles`, `policies`, `policy`, `spend`, `quota`, `models`, `status`, `doctor`, `gate`, `usage`, `ask`, `cmd`, `fix`, `explain`, `prompt`, `task`, `runs`, and `auth status`. It can appear before or after the command. Existing JSON forms remain supported. Other commands with their own output options, such as `aix env --format json`, keep those existing formats; using the global `--json` flag with an unsupported command is a validation error.
+The global `--json` flag is currently supported by `current`, `segment`, `profiles`, `capabilities`, `policies`, `policy`, `spend`, `quota`, `models`, `status`, `doctor`, `gate`, `usage`, `ask`, `cmd`, `fix`, `explain`, `prompt`, `task`, `runs`, and `auth status`. It can appear before or after the command. Existing JSON forms remain supported. Other commands with their own output options, such as `aix env --format json`, keep those existing formats; using the global `--json` flag with an unsupported command is a validation error.
 
 JSON mode writes exactly one JSON document to stdout on success unless a watch mode explicitly documents newline-delimited output. Errors and diagnostics go to stderr, and a failed JSON command leaves stdout empty; `doctor` sends its failed-check report to stderr so callers can inspect the findings there. The envelope is owned by `aix`:
 
@@ -15,6 +15,17 @@ JSON mode writes exactly one JSON document to stdout on success unless a watch m
 ```
 
 `schema_version` is an integer that starts at `1`; `command` is the canonical command name. `current.data` contains `name`, `label`, and `source` (`flag`, `env`, `workspace`, `default`, or `none`); without a selection, `name` and `label` are `null`. With `current --explain --json`, a workspace selection also reports the configured `workspace` path. `segment.data` contains the exact `profile` name (or `null`) and `source`, without labels or budgets. `profiles.data` contains profile names and labels only. `spend.data` preserves the original spend/budget summary and adds the full budget object; `status.data.spend` holds the same budget object (see [Budget fields](#budget-fields)). `models.data` contains sorted `{ "id" }` entries and the requested `filter` (or `null` when no filter was used); `--detailed` adds metadata (see [Detailed models](#detailed-models)). `status.data` also includes profile and gateway-probe information. `doctor.data.checks` contains ordered check objects with `name`, `status`, `message`, and `duration_ms`; failed doctor reports go to stderr so automation can inspect the findings there. Cache source is `live`, `cache`, or `none`. `usage.data` contains a local date range, observed request/token metrics, daily and attribution breakdowns, and billing status as described in [Local usage](gateway.md#local-usage). `prompt --list` returns sorted `{ "name", "model", "has_system" }` entries without preset bodies; prompt execution returns the same resolved `model`, assistant `content`, and `usage` fields as `ask`. `runs.data` contains non-secret records only; `runs show` returns one complete record. These commands do not expose credentials, prompts, or raw upstream inference responses.
+
+## Capabilities
+
+`capabilities.data` contains `source: "configuration"` and a `profiles` array
+sorted by name. Each row has `name`, `auth` (`api_key` or `chatgpt`),
+`endpoint` (`profile`, `shared`, `unconfigured`, or `not_applicable`), a
+`default_model` status, and a `capabilities` object. Its keys are
+`model_discovery`, `model_pricing`, `inference`, `budget`, `quota`,
+`rate_limits`, `usage`, and `token_counting`. Statuses are `configured`,
+`unconfigured`, `runtime_dependent`, `local`, `unknown`, `not_supported`,
+or `not_applicable`. No value asserts a live provider's readiness.
 
 ## Multi-profile status
 

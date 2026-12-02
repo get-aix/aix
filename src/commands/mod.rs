@@ -4,6 +4,7 @@ pub mod bench;
 use std::time::Duration;
 
 pub mod cache;
+pub mod capabilities;
 pub mod config;
 pub mod current;
 pub mod doctor;

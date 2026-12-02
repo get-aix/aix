@@ -106,6 +106,12 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             json,
             format,
         ),
+        Command::Capabilities { profile_name, all } => crate::commands::capabilities::run(
+            selection_for(profile_name, true),
+            config_path,
+            json,
+            all,
+        ),
         Command::Profiles => crate::commands::profiles::run(config_path, json),
         Command::Policies => crate::commands::policies::list(config_path, json),
         Command::Policy { action } => match action {
