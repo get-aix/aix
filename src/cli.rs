@@ -107,6 +107,14 @@ fn parse_spend_history_window(value: &str) -> Result<u64, String> {
     }
 }
 
+fn parse_status_watch_interval(value: &str) -> Result<Duration, String> {
+    let interval = parse_duration(value)?;
+    if !(Duration::from_secs(1)..=Duration::from_secs(86_400)).contains(&interval) {
+        return Err("expected a watch interval between 1s and 1440m".into());
+    }
+    Ok(interval)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ErrorFormat {
     Text,
@@ -233,6 +241,12 @@ pub enum Command {
         /// Render one line per profile without printing key metadata
         #[arg(long)]
         compact: bool,
+        /// Repeat the status report until stopped (default interval: 30s)
+        #[arg(long, require_equals = true, num_args = 0..=1, default_missing_value = "30s", value_name = "INTERVAL", value_parser = parse_status_watch_interval)]
+        watch: Option<Duration>,
+        /// Stop after this many watch iterations
+        #[arg(long, requires = "watch")]
+        watch_count: Option<std::num::NonZeroUsize>,
         /// Refresh spend data instead of using a cached response
         #[arg(long, visible_alias = "no-cache", conflicts_with = "max_age")]
         refresh: bool,

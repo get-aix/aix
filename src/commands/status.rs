@@ -1,4 +1,5 @@
 use crate::cache::Cache;
+use crate::cli::ErrorFormat;
 use crate::commands::env::resolve_profile;
 use crate::commands::spend::format_age;
 use crate::commands::spend::report::{
@@ -14,7 +15,9 @@ use crate::output;
 use crate::secrets::SecretString;
 use color_eyre::Result;
 use serde::Serialize;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod all;
@@ -22,6 +25,9 @@ mod all;
 pub(crate) struct DisplayOptions {
     pub(crate) all: bool,
     pub(crate) compact: bool,
+    pub(crate) watch: Option<Duration>,
+    pub(crate) watch_count: Option<NonZeroUsize>,
+    pub(crate) error_format: ErrorFormat,
 }
 
 #[derive(Clone, Copy)]
@@ -43,16 +49,69 @@ pub async fn run(
     config::validate(&cfg)?;
     config::load_env_files(&cfg)?;
 
-    if display.all {
-        return all::run(cfg, json_output, probe, timeout).await;
-    }
+    let profile = (!display.all)
+        .then(|| resolve_profile(selection, &cfg))
+        .transpose()?;
+    let cfg = Arc::new(cfg);
+    let mut remaining = display.watch_count.map(NonZeroUsize::get);
+    let watch = display.watch.is_some();
 
-    let profile_name = resolve_profile(selection, &cfg)?;
-    let credentials = resolve_credentials(&cfg, &profile_name)?;
-    let status = inspect_profile(&cfg, credentials, probe, timeout).await?;
+    loop {
+        if watch && !json_output {
+            let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            println!("Status at {at}");
+        }
+        let result = if let Some(profile) = &profile {
+            run_one(
+                &cfg,
+                profile,
+                json_output,
+                watch,
+                display.compact,
+                probe,
+                timeout,
+            )
+            .await
+        } else {
+            all::run(Arc::clone(&cfg), json_output, watch, probe, timeout).await
+        };
+
+        if let Some(count) = &mut remaining {
+            *count -= 1;
+        }
+        let Some(interval) = display.watch.filter(|_| remaining != Some(0)) else {
+            return result;
+        };
+        if let Err(error) = result {
+            if display.error_format == ErrorFormat::Json {
+                output::print_json_error("status", &error);
+            } else {
+                eprintln!(
+                    "Status sample failed ({}); will retry",
+                    crate::error::error_code(&error)
+                );
+            }
+        }
+        // Wait after the request finishes so slow gateways cannot create a
+        // backlog of overlapping probes.
+        tokio::time::sleep(interval).await;
+    }
+}
+
+async fn run_one(
+    cfg: &config::Config,
+    profile: &str,
+    json_output: bool,
+    json_lines: bool,
+    compact: bool,
+    probe: Probe,
+    timeout: Duration,
+) -> Result<()> {
+    let credentials = resolve_credentials(cfg, profile)?;
+    let status = inspect_profile(cfg, credentials, probe, timeout).await?;
     if json_output {
-        output::print_json("status", status)?;
-    } else if display.compact {
+        print_status_json(status, json_lines)?;
+    } else if compact {
         println!(
             "{}",
             compact_line(
@@ -66,6 +125,14 @@ pub async fn run(
         print_human(&status);
     }
     Ok(())
+}
+
+fn print_status_json<T: Serialize>(data: T, json_lines: bool) -> Result<()> {
+    if json_lines {
+        output::print_json_line("status", data)
+    } else {
+        output::print_json("status", data)
+    }
 }
 
 struct Credentials {

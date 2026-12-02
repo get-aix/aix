@@ -172,6 +172,8 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             all,
             offline,
             compact,
+            watch,
+            watch_count,
             refresh,
             max_age,
         } => {
@@ -182,7 +184,13 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             }
             crate::commands::status::run(
                 request_options_for(profile),
-                crate::commands::status::DisplayOptions { all, compact },
+                crate::commands::status::DisplayOptions {
+                    all,
+                    compact,
+                    watch,
+                    watch_count,
+                    error_format: cli.error_format,
+                },
                 config_path,
                 json,
                 if offline {
