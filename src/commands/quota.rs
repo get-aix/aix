@@ -1,4 +1,6 @@
+mod claude_statusline;
 pub mod codex;
+pub use claude_statusline::run as run_claude_statusline;
 
 use crate::commands::env::resolve_profile;
 use crate::commands::GatewayRequestOptions;

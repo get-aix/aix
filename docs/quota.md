@@ -57,3 +57,17 @@ reset times (Unix seconds in JSON); missing or invalid fields are not
 estimated. The process is stopped after the response, timeout (at most
 15 seconds), or malformed/over-limit output. An unavailable report is not
 evidence of unlimited quota or of a limit having reset.
+
+## Claude Code subscription snapshots
+
+For local Claude Code, set your [Claude Code status line command](https://code.claude.com/docs/en/statusline)
+to `aix quota --claude-statusline`. Claude Code supplies the status-line JSON on
+stdin. AIX reads only the documented five-hour and seven-day usage percentages
+and reset timestamps. It does not open credentials, call a provider, save the
+input, or print unrelated status-line data.
+
+The numbers are the last supplied snapshot, not a fresh provider query.
+Missing, invalid, and expired windows are `unknown`, not zero. With
+`--json`, the quota envelope contains `source: "claude_code_statusline"`,
+`freshness: "last_provided_snapshot"`, and `five_hour` and `seven_day` objects
+with `status`, `used_percentage`, and `resets_at` (Unix seconds).

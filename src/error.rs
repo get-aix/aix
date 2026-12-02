@@ -425,6 +425,12 @@ pub enum AixError {
     #[error("quota --codex reads the local Codex login and cannot be combined with --profile")]
     QuotaCodexProfileConflict,
 
+    #[error("Claude Code status-line input must be a piped JSON object of at most 64 KiB")]
+    InvalidClaudeStatusline,
+
+    #[error("--claude-statusline cannot be combined with --profile")]
+    ClaudeStatuslineProfileConflict,
+
     #[error("invalid usage date range: {reason}")]
     InvalidUsageRange { reason: String },
 
@@ -608,6 +614,8 @@ impl AixError {
             | Self::TaskInputInvalidText
             | Self::QuotaAllProfileConflict
             | Self::QuotaCodexProfileConflict
+            | Self::InvalidClaudeStatusline
+            | Self::ClaudeStatuslineProfileConflict
             | Self::InvalidUsageRange { .. }
             | Self::UsageProfileConflict
             | Self::UsageExportConflict

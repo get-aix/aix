@@ -199,12 +199,19 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             profile,
             all,
             codex,
+            claude_statusline,
         } => {
             if codex {
                 if explicit_global_profile.is_some() {
                     return Err(crate::error::AixError::QuotaCodexProfileConflict.into());
                 }
                 return crate::commands::quota::codex::run(timeout, json).await;
+            }
+            if claude_statusline {
+                if explicit_global_profile.is_some() {
+                    return Err(crate::error::AixError::ClaudeStatuslineProfileConflict.into());
+                }
+                return crate::commands::quota::run_claude_statusline(json);
             }
             if all && explicit_global_profile.is_some() {
                 return Err(crate::error::AixError::QuotaAllProfileConflict.into());

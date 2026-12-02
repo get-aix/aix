@@ -272,6 +272,9 @@ pub enum Command {
         /// Read ChatGPT quota from the existing local Codex login (not an AIX profile)
         #[arg(long, conflicts_with_all = ["quota_profile", "all"])]
         codex: bool,
+        /// Read the last Claude Code status-line snapshot from piped stdin (no network)
+        #[arg(long, conflicts_with_all = ["quota_profile", "all", "codex"])]
+        claude_statusline: bool,
     },
     /// Show profile, gateway connectivity, and budget status
     Status {
