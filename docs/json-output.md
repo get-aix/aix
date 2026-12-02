@@ -61,6 +61,17 @@ With `aix spend --compare --json`, `data.status` is `observed` or
 `observed_increase_usd` and `samples`. The increase is a difference between
 observed cumulative counters within one known key-budget series, not a bill.
 
+## Doctor support reports
+
+`aix doctor --report --json` returns the `doctor` envelope and an allowlisted
+`data` object with `mode: "support_report"`, the aix version, OS, CPU
+architecture, `config_status`, and an optional `inventory`.
+`config_status` is `parsed`, `missing`, `unreadable`, or `invalid`; a parsed
+config is not necessarily fully valid. `gateway_checks` and
+`credential_checks` are `not_run`, not pass or fail. The inventory includes
+counts and states but no names, labels, paths, or credentials.
+This mode prints the report on stdout even if config parsing fails.
+
 ## Budget fields
 
 `spend.data` keeps its original `{ "spend": 41.53, "max_budget": 100.0 }`

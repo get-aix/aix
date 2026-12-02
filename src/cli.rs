@@ -278,6 +278,9 @@ pub enum Command {
         /// Also diagnose a tool's launcher and profile-specific configuration
         #[arg(long, value_name = "NAME")]
         tool: Option<String>,
+        /// Print a shareable local report without resolving secrets or contacting a gateway
+        #[arg(long, conflicts_with = "tool")]
+        report: bool,
     },
     /// List model IDs exposed by the selected OpenAI-compatible gateway
     Models {

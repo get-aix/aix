@@ -310,6 +310,23 @@ Checks that do not require the network have `duration_ms: null`; network checks 
 
 Neither mode prints API keys, resolved secret-backed URLs, secret-file contents, secret-command stdout, or raw upstream error bodies.
 
+### Support reports
+
+Use `aix doctor --report` (or add `--json`) when you need diagnostics you can
+review and share manually. It prints the aix version, OS family, CPU
+architecture, and a static config inventory with counts and a few states.
+If you request a profile, the report says only whether it exists. Nothing
+is uploaded or sent to support.
+
+This mode does not perform ordinary doctor checks: it never contacts a
+gateway, resolves credential or label sources, loads configured environment
+files, runs tools, or probes the cache. It does not emit paths, profile or
+tool names, hostnames, commands, raw errors, or credentials. A parsed
+configuration is not proof that full validation would pass. The report
+prints even when configuration is absent or invalid; inspect its config
+status rather than treating a zero exit as a health check. `--tool` cannot
+be combined with `--report`.
+
 ## Local usage
 
 `aix usage` reports locally observed request and token activity for the selected

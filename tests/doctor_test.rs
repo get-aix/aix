@@ -580,3 +580,130 @@ async fn doctor_tool_reports_unavailable_launcher_and_codex_home_without_disclos
     assert!(!report.to_string().contains("private-path"));
     assert_eq!(check(&report, "model_discovery")["status"], "pass");
 }
+
+#[tokio::test]
+async fn support_report_uses_an_allowlist_and_never_probes_gateway_or_cache() {
+    let mock = MockServer::start().await;
+    for route in ["/v1/models", "/v1/key/info"] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(500).set_body_string("raw-remote-error"))
+            .expect(0)
+            .mount(&mock)
+            .await;
+    }
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let cache_path = cache_dir.path().join("private-cache-name");
+    let config = write_config(
+        &dir,
+        &format!(
+            r#"
+default_profile = "private-employee-profile"
+env_files = ["/private-env-filename"]
+
+[endpoint]
+base_url = "{}"
+gateway = "private-gateway-name"
+
+[profiles.private-employee-profile]
+label = "private-profile-label"
+api_key = "{API_KEY}"
+
+[profiles.private-chatgpt-profile]
+auth = {{ type = "chatgpt" }}
+
+[tools.private-launcher]
+command = "/private-launch-command"
+api_format = "openai"
+
+[[workspaces]]
+path = "/private-workspace-path"
+profile = "private-employee-profile"
+"#,
+            mock.uri()
+        ),
+    );
+
+    for args in [
+        &["doctor", "private-employee-profile", "--report"][..],
+        &["doctor", "private-employee-profile", "--report", "--json"][..],
+    ] {
+        let output = invoke(&config, args, &cache_path);
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        for private in [
+            API_KEY,
+            &mock.uri(),
+            config.to_str().unwrap(),
+            "private-",
+            "raw-remote-error",
+        ] {
+            assert!(!stdout.contains(private), "leaked {private}: {stdout}");
+        }
+        if args.contains(&"--json") {
+            let report = json_report(&output);
+            assert_eq!(report["command"], "doctor");
+            assert_eq!(report["data"]["mode"], "support_report");
+            assert_eq!(report["data"]["config_status"], "parsed");
+            assert_eq!(report["data"]["gateway_checks"], "not_run");
+            assert_eq!(report["data"]["credential_checks"], "not_run");
+            assert_eq!(
+                report["data"]["inventory"],
+                json!({
+                    "profiles": 2, "api_key_profiles": 1, "chatgpt_profiles": 1,
+                    "configured_tools": 1, "workspace_rules": 1, "default_profile": "defined",
+                    "requested_profile": "defined", "cache_enabled": true
+                })
+            );
+        }
+    }
+    mock.verify().await;
+    assert!(!cache_path.exists());
+}
+
+#[test]
+fn support_report_does_not_expose_parse_errors_or_missing_paths() {
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config = write_config(&dir, "private-malformed-config-line");
+    let missing = dir.path().join("private-filename.toml");
+    for (path, status) in [(&config, "invalid"), (&missing, "missing")] {
+        let output = invoke(path, &["doctor", "--report", "--json"], cache_dir.path());
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("private-"));
+        let report = json_report(&output);
+        assert_eq!(report["data"]["config_status"], status);
+        assert!(report["data"]["inventory"].is_null());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn support_report_never_runs_dynamic_sources() {
+    let dir = TempDir::new().unwrap();
+    let marker = dir.path().join("executed-source");
+    let cache_dir = TempDir::new().unwrap();
+    let config = write_config(
+        &dir,
+        &format!(
+            r#"
+default_profile = "work"
+[endpoint]
+base_url = {{ command = "touch '{}'" }}
+[profiles.work]
+label = {{ command = "touch '{}'" }}
+api_key = {{ command = "touch '{}'" }}
+"#,
+            marker.display(),
+            marker.display(),
+            marker.display()
+        ),
+    );
+    let output = invoke(&config, &["doctor", "--report", "--json"], cache_dir.path());
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(json_report(&output)["data"]["config_status"], "parsed");
+    assert!(!marker.exists());
+}

@@ -1,6 +1,9 @@
 mod failure;
 mod report;
+mod support;
 mod tool;
+
+pub(crate) use support::run as support_report;
 
 use self::failure::{budget_failure, gateway_failure, safe_load_failure, safe_validation_failure};
 use self::report::{print_human, DoctorOutput, DoctorReport};

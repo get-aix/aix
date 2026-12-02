@@ -227,9 +227,21 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             })
             .await
         }
-        Command::Doctor { profile, tool } => {
-            crate::commands::doctor::run(request_options_for(profile), config_path, json, tool)
-                .await
+        Command::Doctor {
+            profile,
+            tool,
+            report,
+        } => {
+            if report {
+                crate::commands::doctor::support_report(
+                    config_path,
+                    selection_for(profile, true).profile.as_deref(),
+                    json,
+                )
+            } else {
+                crate::commands::doctor::run(request_options_for(profile), config_path, json, tool)
+                    .await
+            }
         }
         Command::Models {
             profile,
