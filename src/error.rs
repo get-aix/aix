@@ -431,6 +431,14 @@ pub enum AixError {
     #[error("--claude-statusline cannot be combined with --profile")]
     ClaudeStatuslineProfileConflict,
 
+    #[error(
+        "expected a Google Antigravity status-line JSON object on redirected stdin (up to 64 KiB)"
+    )]
+    InvalidAntigravityStatusline,
+
+    #[error("--antigravity-statusline cannot be combined with --profile")]
+    AntigravityStatuslineProfileConflict,
+
     #[error("invalid usage date range: {reason}")]
     InvalidUsageRange { reason: String },
 
@@ -616,6 +624,8 @@ impl AixError {
             | Self::QuotaCodexProfileConflict
             | Self::InvalidClaudeStatusline
             | Self::ClaudeStatuslineProfileConflict
+            | Self::InvalidAntigravityStatusline
+            | Self::AntigravityStatuslineProfileConflict
             | Self::InvalidUsageRange { .. }
             | Self::UsageProfileConflict
             | Self::UsageExportConflict

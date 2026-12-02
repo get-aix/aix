@@ -1,3 +1,6 @@
+mod antigravity_statusline;
+mod statusline_input;
+pub use antigravity_statusline::run as run_antigravity_statusline;
 mod claude_statusline;
 pub mod codex;
 pub use claude_statusline::run as run_claude_statusline;
