@@ -17,6 +17,37 @@ pub fn list(config_path: Option<PathBuf>, json: bool) -> Result<()> {
         output::print_json("policies", summaries)?;
     } else if summaries.is_empty() {
         println!("(no run policies configured)");
+    } else if output::human::enabled() && output::human::width() >= 72 {
+        let rows: Vec<_> = summaries
+            .iter()
+            .map(|policy| {
+                vec![
+                    policy.name.to_string(),
+                    policy.profile.unwrap_or("normal resolution").to_string(),
+                    policy.max_duration.to_string(),
+                    format_models(policy),
+                    if policy.tags.is_empty() {
+                        "—".to_string()
+                    } else {
+                        policy.tags.join(", ")
+                    },
+                ]
+            })
+            .collect();
+        println!("Run policies");
+        println!(
+            "{}",
+            output::human::table(
+                &[
+                    "Policy",
+                    "Profile",
+                    "Max duration",
+                    "Allowed models",
+                    "Required tags"
+                ],
+                &rows
+            )
+        );
     } else {
         for policy in &summaries {
             print_summary(policy);
@@ -102,26 +133,27 @@ fn print_summary(policy: &PolicySummary<'_>) {
             .map_or("normal resolution", |profile| profile)
     );
     println!("  Max duration: {}", policy.max_duration);
-    match (&policy.allowed_models, &policy.resolved_models) {
-        (Some(aliases), Some(resolved)) => {
-            let models = aliases
-                .iter()
-                .zip(resolved)
-                .map(|(alias, model)| {
-                    if alias == model {
-                        model.clone()
-                    } else {
-                        format!("{alias} -> {model}")
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            println!("  Allowed models: {models}");
-        }
-        (Some(models), None) => println!("  Allowed models: {}", models.join(", ")),
-        (None, _) => println!("  Allowed models: unrestricted by aix"),
-    }
+    println!("  Allowed models: {}", format_models(policy));
     println!("  Required tags: {:?}", policy.tags);
+}
+
+fn format_models(policy: &PolicySummary<'_>) -> String {
+    match (&policy.allowed_models, &policy.resolved_models) {
+        (Some(aliases), Some(resolved)) => aliases
+            .iter()
+            .zip(resolved)
+            .map(|(alias, model)| {
+                if alias == model {
+                    model.clone()
+                } else {
+                    format!("{alias} -> {model}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+        (Some(models), None) => models.join(", "),
+        (None, _) => "unrestricted by aix".to_string(),
+    }
 }
 
 fn available_policies(cfg: &Config) -> String {
