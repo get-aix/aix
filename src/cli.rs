@@ -234,6 +234,14 @@ pub enum Command {
         #[arg(long, value_name = "DURATION", value_parser = parse_max_age, requires = "detailed")]
         max_age: Option<u64>,
     },
+    /// Recommend a model from the selected profile without running inference
+    Recommend {
+        #[command(flatten)]
+        criteria: RecommendationArgs,
+        /// Fetch fresh model metadata rather than using a fresh cached result
+        #[arg(long)]
+        refresh: bool,
+    },
     /// Show locally observed usage; no upstream history is requested
     Usage {
         /// Profile name (positional; overrides the global --profile flag)
@@ -387,6 +395,60 @@ pub struct UsageRangeArgs {
     pub end: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RecommendationTask {
+    Coding,
+    Text,
+    Reasoning,
+    Vision,
+    Embedding,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub(crate) enum RecommendationBudget {
+    Low,
+}
+
+#[derive(clap::Args, Clone, Debug)]
+pub(crate) struct RecommendationArgs {
+    /// Require the declared model mode or capability for this task
+    #[arg(long, value_enum)]
+    pub(crate) task: Option<RecommendationTask>,
+    /// Require an explicitly advertised capability (repeatable)
+    #[arg(long)]
+    pub(crate) capability: Vec<String>,
+    /// Require at least this many input context tokens
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+    pub(crate) context: Option<u64>,
+    /// Prefer model IDs or configured aliases, in order (repeatable)
+    #[arg(long = "prefer-model")]
+    pub(crate) prefer_models: Vec<String>,
+    /// Only consider known prices; prefer lowest estimated cost
+    #[arg(long, conflicts_with = "budget")]
+    pub(crate) cheapest: bool,
+    /// Price preference; low is equivalent to --cheapest
+    #[arg(long, value_enum)]
+    pub(crate) budget: Option<RecommendationBudget>,
+    /// Estimated request input tokens for comparing prices
+    #[arg(long, default_value_t = 1000)]
+    pub(crate) input_tokens: u64,
+    /// Estimated request output tokens for comparing prices
+    #[arg(long, default_value_t = 500)]
+    pub(crate) output_tokens: u64,
+    /// Exclude models without a known estimate at or below this USD amount
+    #[arg(long, value_parser = parse_recommendation_cost)]
+    pub(crate) max_cost_usd: Option<f64>,
+}
+
+fn parse_recommendation_cost(value: &str) -> Result<f64, String> {
+    value
+        .parse::<f64>()
+        .ok()
+        .filter(|cost| cost.is_finite() && *cost >= 0.0)
+        .ok_or_else(|| "expected a finite nonnegative USD amount".to_string())
+}
+
 impl Command {
     pub fn supports_json(&self) -> bool {
         matches!(
@@ -400,6 +462,7 @@ impl Command {
                 | Self::Doctor { .. }
                 | Self::Gate { .. }
                 | Self::Models { .. }
+                | Self::Recommend { .. }
                 | Self::Usage { .. }
                 | Self::Ask { .. }
                 | Self::Prompt { .. }
@@ -437,6 +500,7 @@ impl Command {
             Self::Gate { .. } => "gate",
             Self::Doctor { .. } => "doctor",
             Self::Models { .. } => "models",
+            Self::Recommend { .. } => "recommend",
             Self::Usage { .. } => "usage",
             Self::Ask { .. } => "ask",
             Self::Prompt { .. } => "prompt",
