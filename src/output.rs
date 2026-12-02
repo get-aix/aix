@@ -14,6 +14,18 @@ pub fn print_json<T: Serialize>(command: &str, data: T) -> Result<()> {
     print_json_to(command, data, &mut stdout)
 }
 
+pub(crate) fn print_json_line<T: Serialize>(command: &str, data: T) -> Result<()> {
+    let mut stdout = std::io::stdout().lock();
+    let envelope = JsonEnvelope {
+        schema_version: 1,
+        command,
+        data,
+    };
+    serde_json::to_writer(&mut stdout, &envelope)?;
+    stdout.write_all(b"\n")?;
+    Ok(())
+}
+
 pub(crate) fn print_json_to<T: Serialize, W: Write>(
     command: &str,
     data: T,

@@ -245,6 +245,14 @@ with `--refresh` or `--max-age`.
 `--compact` prints one line per profile without key metadata. It affects
 text output only; the all-profile text view is already compact.
 
+Use `--watch` to print a status report immediately, then repeat after 30
+seconds until interrupted. Set a different interval with `--watch=5s`
+and an optional sample limit with `--watch-count 3`. Reports never overlap.
+For example: `aix status --all --watch=5s --watch-count 3`.
+In JSON mode, each sample is a separate JSON line. A failed single-profile
+probe is reported on stderr and retried on the next sample; a failed last
+sample returns its usual error and exit code.
+
 ## Diagnostics
 
 `aix doctor [PROFILE]` runs read-only checks for config discovery and validation, profile and secret resolution, gateway authentication and model discovery, native budget information, and cache-directory writability. It never opens the profile picker. If no profile is available from the positional argument, `--profile`/`AIX_PROFILE`, a workspace match, or `default_profile`, the profile check fails instead of prompting.

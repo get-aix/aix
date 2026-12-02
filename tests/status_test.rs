@@ -546,3 +546,53 @@ fn offline_status_rejects_live_budget_options() {
             .code(2);
     }
 }
+
+#[test]
+fn status_watch_emits_repeated_json_reports_and_obeys_the_sample_limit() {
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config = write_config(&dir, "http://127.0.0.1:1", None, API_KEY);
+    let output = Command::cargo_bin("aix")
+        .unwrap()
+        .env("AIX_CACHE_DIR", cache_dir.path())
+        .args(["--config", config.to_str().unwrap()])
+        .args([
+            "status",
+            "work",
+            "--offline",
+            "--watch=1s",
+            "--watch-count",
+            "2",
+            "--json",
+        ])
+        .timeout(Duration::from_secs(5))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let reports: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(reports.len(), 2);
+    for report in reports {
+        assert_eq!(report["command"], "status");
+        assert_eq!(report["data"]["gateway"]["status"], "not_checked");
+    }
+}
+
+#[test]
+fn status_watch_validates_bounds_and_requires_watch_for_the_sample_limit() {
+    for args in [
+        vec!["status", "--watch=500ms"],
+        vec!["status", "--watch-count", "2"],
+        vec!["status", "--watch", "--watch-count", "0"],
+    ] {
+        Command::cargo_bin("aix")
+            .unwrap()
+            .args(args)
+            .assert()
+            .code(2);
+    }
+}

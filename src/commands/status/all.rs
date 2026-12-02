@@ -1,8 +1,9 @@
-use super::{compact_line, inspect_profile, resolve_credentials, GatewayData, Probe};
+use super::{
+    compact_line, inspect_profile, print_status_json, resolve_credentials, GatewayData, Probe,
+};
 use crate::commands::spend::report::SpendData;
 use crate::config;
 use crate::error::AixError;
-use crate::output;
 use color_eyre::Result;
 use futures_util::{stream, StreamExt};
 use serde::Serialize;
@@ -45,14 +46,14 @@ enum ProfileOutcome {
 }
 
 pub(super) async fn run(
-    cfg: config::Config,
+    cfg: Arc<config::Config>,
     json_output: bool,
+    json_lines: bool,
     probe: Probe,
     timeout: Duration,
 ) -> Result<()> {
     let mut names: Vec<_> = cfg.profiles.keys().cloned().collect();
     names.sort_unstable();
-    let cfg = Arc::new(cfg);
     let mut profiles: Vec<_> = stream::iter(names)
         .map(|name| {
             let cfg = Arc::clone(&cfg);
@@ -105,7 +106,7 @@ pub(super) async fn run(
     profiles.sort_unstable_by(|a, b| a.name.cmp(&b.name));
     let status = AllStatusData { profiles };
     if json_output {
-        output::print_json("status", status)?;
+        print_status_json(status, json_lines)?;
     } else {
         print_all_human(&status);
     }
