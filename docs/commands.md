@@ -26,6 +26,7 @@ positional argument; see [Global options](#global-options) for how a profile is 
 | `aix models [PROFILE]` | List model IDs; `--detailed` adds limits, pricing, and reasoning efforts | [Model discovery](gateway.md#model-discovery) |
 | `aix recommend` | Rank models by explicit requirements and estimated cost | [Model recommendations](gateway.md#model-recommendations) |
 | `aix bench` | Plan or run bounded synthetic model benchmarks | [Synthetic model benchmarks](gateway.md#synthetic-model-benchmarks) |
+| `aix route NAME` | Preview a configured task route without launching a tool | [Route previews](gateway.md#route-previews) |
 | `aix spend [PROFILE]` | Show current key spend and budget | [Spend and budget](gateway.md#spend-and-budget) |
 | `aix spend [PROFILE] --history 7d` | Read locally observed key-spend snapshots | [Spend history](gateway.md#spend-history) |
 | `aix spend [PROFILE] --forecast` | Estimate key spend at the next reset from local observations | [Spend forecast](gateway.md#spend-forecast) |

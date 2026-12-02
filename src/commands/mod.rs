@@ -17,6 +17,7 @@ pub mod policies;
 pub mod profiles;
 pub mod prompt;
 pub mod recommend;
+pub mod route;
 pub mod run;
 pub mod runs;
 pub mod segment;

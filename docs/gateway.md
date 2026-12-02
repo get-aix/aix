@@ -526,3 +526,37 @@ tokens and that requested output cap, not tokenization or a provider-enforced
 limit. It excludes gateway fees, discounts and other charges and is **not** a
 billing cap. The report estimates sample costs only when the gateway supplied
 both token counters; these estimates are not billed costs.
+
+## Route previews
+
+A route lists the only profiles eligible for a particular workflow. Add it to the
+trusted central configuration, not to a project-controlled file:
+
+```toml
+[routes.coding]
+profiles = ["work", "work-backup"]
+model = "smart"
+min_remaining_usd = 5
+```
+
+```bash
+aix route coding
+aix route coding --allow-fallback --json
+aix --profile work-backup route coding
+```
+
+By default only the first profile is checked. `--allow-fallback` allows checks
+of the other listed profiles in order, and checking stops at the first viable
+one. Only put profiles allowed to handle the same data in a route; no fallback is
+inferred from a workspace, shell environment, or default profile. An explicit
+`--profile` must be on the route and limits the run to that single profile.
+
+A viable candidate must advertise the resolved model (the route model alias/ID,
+or, when omitted, that profile's configured default). If a minimum remaining
+budget is configured, missing or insufficient effective gateway budget is a
+skip, never treated as unlimited. The checks use cached or read-only catalog and
+budget metadata; `--refresh` requests fresh data. Profiles without usable API-key
+catalog access cannot pass this preview. It does not check subscription quotas,
+send prompts, persist a profile switch, or launch any tool. In JSON, a preview
+with no match has `selected: null`; `profiles` records why each candidate was
+skipped or selected. The Home Manager module does not yet generate this block.

@@ -1,0 +1,188 @@
+use assert_cmd::Command;
+use assert_fs::prelude::*;
+use assert_fs::TempDir;
+use serde_json::{json, Value};
+use wiremock::matchers::{header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn run(dir: &TempDir, config: &std::path::Path, args: &[&str]) -> Command {
+    let mut command = Command::cargo_bin("aix").unwrap();
+    command
+        .env("AIX_PROFILE", "unlisted")
+        .env_remove("AIX_ROUTE_UNLISTED_LABEL_NOT_SET")
+        .env("AIX_CACHE_DIR", dir.path().join("cache"))
+        .arg("--config")
+        .arg(config)
+        .args(args);
+    command
+}
+
+async fn mount_gateway(server: &MockServer, key: &str, budget: u64, catalog: bool) {
+    Mock::given(method("GET"))
+        .and(path("/v1/key/info"))
+        .and(header("Authorization", format!("Bearer {key}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "info": {"spend": 0.0, "max_budget": budget}
+        })))
+        .expect(1)
+        .mount(server)
+        .await;
+    if catalog {
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .and(header("Authorization", format!("Bearer {key}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{"id": "safe-model"}]
+            })))
+            .expect(1)
+            .mount(server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v2/model/info"))
+            .and(header("Authorization", format!("Bearer {key}")))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(server)
+            .await;
+    }
+}
+
+fn report(cmd: &mut Command) -> Value {
+    let output = cmd.assert().success().get_output().stdout.clone();
+    assert!(!String::from_utf8_lossy(&output).contains("-private-key"));
+    serde_json::from_slice::<Value>(&output).unwrap()["data"].clone()
+}
+
+#[tokio::test]
+async fn fallback_requires_explicit_opt_in_and_never_uses_unlisted_secrets() {
+    let low = MockServer::start().await;
+    let healthy = MockServer::start().await;
+    let unlisted = MockServer::start().await;
+    mount_gateway(&low, "primary-private-key", 1, false).await;
+    mount_gateway(&healthy, "fallback-private-key", 10, true).await;
+
+    let dir = TempDir::new().unwrap();
+    let config = dir.child("aix.toml");
+    config
+        .write_str(&format!(
+            r#"
+[profiles.primary]
+api_key = "primary-private-key"
+base_url = "{}"
+[profiles.fallback]
+api_key = "fallback-private-key"
+base_url = "{}"
+[profiles.unlisted]
+label = {{ env = "AIX_ROUTE_UNLISTED_LABEL_NOT_SET" }}
+api_key = "unlisted-private-key"
+base_url = "{}"
+[profiles.fallback.models.aliases]
+fast = "safe-model"
+[routes.coding]
+profiles = ["primary", "fallback"]
+model = "fast"
+min_remaining_usd = 5
+"#,
+            low.uri(),
+            healthy.uri(),
+            unlisted.uri()
+        ))
+        .unwrap();
+
+    let preview = report(&mut run(
+        &dir,
+        config.path(),
+        &["route", "coding", "--json"],
+    ));
+    assert_eq!(preview["selected"], Value::Null);
+    assert_eq!(preview["profiles"][0]["outcome"], "budget_below_minimum");
+    assert_eq!(preview["profiles"][1]["outcome"], "fallback_disabled");
+    assert!(healthy.received_requests().await.unwrap().is_empty());
+
+    let preview = report(&mut run(
+        &dir,
+        config.path(),
+        &["route", "coding", "--allow-fallback", "--json"],
+    ));
+    assert_eq!(
+        preview["selected"],
+        json!({ "profile": "fallback", "model": "safe-model" })
+    );
+    assert_eq!(preview["profiles"][1]["outcome"], "selected");
+
+    let output = run(
+        &dir,
+        config.path(),
+        &[
+            "--profile",
+            "unlisted",
+            "route",
+            "coding",
+            "--error-format",
+            "json",
+        ],
+    )
+    .assert()
+    .failure()
+    .get_output()
+    .stderr
+    .clone();
+    let error = serde_json::from_slice::<Value>(&output).unwrap();
+    assert_eq!(error["error"]["code"], "route_profile_not_allowed");
+    assert!(unlisted.received_requests().await.unwrap().is_empty());
+}
+
+#[test]
+fn routes_validate_in_all_config_formats() {
+    let dir = TempDir::new().unwrap();
+    let configs = [
+        ("toml", r#"[endpoint]
+base_url = "https://example.test"
+[profiles.work]
+api_key = "test-key"
+[routes.coding]
+profiles = ["work"]
+model = "example"
+min_remaining_usd = 5
+"#),
+        ("yaml", "endpoint:\n  base_url: https://example.test\nprofiles:\n  work:\n    api_key: test-key\nroutes:\n  coding:\n    profiles: [work]\n    model: example\n    min_remaining_usd: 5\n"),
+        ("json", r#"{"endpoint":{"base_url":"https://example.test"},"profiles":{"work":{"api_key":"test-key"}},"routes":{"coding":{"profiles":["work"],"model":"example","min_remaining_usd":5}}}"#),
+        ("json5", "{endpoint:{base_url:'https://example.test'},profiles:{work:{api_key:'test-key'}},routes:{coding:{profiles:['work'],model:'example',min_remaining_usd:5}}}"),
+    ];
+    for (ext, content) in configs {
+        let config = dir.child(format!("config.{ext}"));
+        config.write_str(content).unwrap();
+        run(&dir, config.path(), &["config", "validate"])
+            .assert()
+            .success();
+    }
+}
+
+#[test]
+fn invalid_route_is_rejected_before_credentials() {
+    let dir = TempDir::new().unwrap();
+    let config = dir.child("aix.toml");
+    config
+        .write_str(
+            r#"
+[profiles.work]
+api_key = { env = "MISSING_ROUTE_TEST_SECRET" }
+[routes.coding]
+profiles = ["work", "work"]
+model = "example"
+"#,
+        )
+        .unwrap();
+    let output = run(
+        &dir,
+        config.path(),
+        &["route", "coding", "--error-format", "json"],
+    )
+    .assert()
+    .failure()
+    .get_output()
+    .stderr
+    .clone();
+    let error = serde_json::from_slice::<Value>(&output).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_route");
+}

@@ -9,6 +9,7 @@
 | `[prompts.<name>]` | [One-shot inference](inference.md#reusable-prompt-presets) |
 | `[run_policies.<name>]` | [Managed runs](runs.md#run-policies) |
 | `[[workspaces]]` | [Workspace profiles](#workspace-profiles) |
+| `[routes.<name>]` | [Route previews](gateway.md#route-previews) |
 | `[cache]` | [Gateway commands](gateway.md#cache-configuration) |
 
 If you deploy with Nix, the [home-manager module](nix.md) generates this file for you.
