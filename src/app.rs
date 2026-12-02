@@ -262,6 +262,7 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             usage_profile,
             all_profiles,
             group_by,
+            export,
             date_range,
             model,
             protocol,
@@ -271,11 +272,15 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             if all_profiles && (usage_profile.is_some() || explicit_global_profile.is_some()) {
                 return Err(crate::error::AixError::UsageProfileConflict.into());
             }
+            if json && export.is_some() {
+                return Err(crate::error::AixError::UsageExportConflict.into());
+            }
             crate::commands::usage::run(crate::commands::usage::UsageOptions {
                 request: request_options_for(usage_profile),
                 config_path,
                 all_profiles,
                 group_by,
+                export,
                 json,
                 date_range,
                 model_filter: model,

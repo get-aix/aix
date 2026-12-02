@@ -321,6 +321,9 @@ pub enum Command {
         /// Focus the report on one locally recorded dimension
         #[arg(long, value_enum)]
         group_by: Option<UsageGroupBy>,
+        /// Export the local usage report for import into a spreadsheet
+        #[arg(long, value_enum)]
+        export: Option<UsageExport>,
         #[command(flatten)]
         date_range: UsageRangeArgs,
         /// Filter usage to an exact model ID
@@ -473,6 +476,11 @@ pub enum UsageGroupBy {
     Tool,
     Profile,
     Project,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum UsageExport {
+    Csv,
 }
 
 #[derive(Args, Default)]

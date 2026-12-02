@@ -2,7 +2,7 @@ mod grouped;
 mod local;
 mod range;
 
-use crate::cli::{UsageGroupBy, UsageRangeArgs};
+use crate::cli::{UsageExport, UsageGroupBy, UsageRangeArgs};
 use crate::commands::env::resolve_profile;
 use crate::commands::GatewayRequestOptions;
 use crate::config;
@@ -19,6 +19,7 @@ pub struct UsageOptions {
     pub json: bool,
     pub all_profiles: bool,
     pub group_by: Option<UsageGroupBy>,
+    pub export: Option<UsageExport>,
     pub date_range: UsageRangeArgs,
     pub model_filter: Option<String>,
     pub protocol_filter: Option<String>,
@@ -33,6 +34,7 @@ pub async fn run(command: UsageOptions) -> Result<()> {
         json,
         all_profiles,
         group_by,
+        export,
         date_range,
         model_filter,
         protocol_filter,
@@ -93,7 +95,9 @@ pub async fn run(command: UsageOptions) -> Result<()> {
         },
     );
 
-    if json {
+    if matches!(export, Some(UsageExport::Csv)) {
+        local_report.print_csv()?;
+    } else if json {
         output::print_json("usage", local_report)?;
     } else {
         local_report.print_human();

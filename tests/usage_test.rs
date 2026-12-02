@@ -650,3 +650,85 @@ fn usage_all_rejects_explicit_profiles_regardless_of_flag_position() {
             .stderr(predicates::str::contains("cannot be combined"));
     }
 }
+
+#[test]
+fn usage_csv_exports_only_local_rows_and_protects_spreadsheet_labels() {
+    let dir = TempDir::new().unwrap();
+    let today = Local::now().date_naive();
+    let date = today.format("%Y-%m-%d").to_string();
+    write_local_event(
+        dir.path(),
+        today,
+        LocalEventFixture {
+            event_id: "00000000-0000-4000-8000-000000000022",
+            profile: "personal",
+            tool: "codex",
+            run_id: None,
+            model: Some("=2+2,\"model\""),
+            protocol: "openai_responses",
+            outcome: "succeeded",
+            input_total: Some(12),
+            input_uncached: None,
+            cache_read: None,
+            cache_write: None,
+            output: Some(5),
+            total: Some(17),
+        },
+    );
+
+    for (group, key) in [
+        (Some("model"), "\"'=2+2,\"\"model\"\"\"".to_string()),
+        (None, format!("\"{date}\"")),
+    ] {
+        let mut command = Command::cargo_bin("aix").unwrap();
+        command
+            .args([
+                "usage", "--all", "--start", &date, "--end", &date, "--export", "csv",
+            ])
+            .env("AIX_CONFIG", dir.path().join("not-used"))
+            .env("AIX_STATE_DIR", dir.path());
+        if let Some(group) = group {
+            command.args(["--group-by", group]);
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.stderr.is_empty());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.starts_with("coverage,start_date,end_date,profile,group_by,key,attributed,"));
+        let row = stdout.trim_end().lines().nth(1).unwrap();
+        assert_eq!(
+            row,
+            format!(
+                "observed_local_gateway_and_bridge_only,{date},{date},,{},{key},true,1,1,0,0,12,,,,5,17",
+                group.unwrap_or("date")
+            )
+        );
+        assert!(!stdout.contains("private prompt"));
+    }
+}
+
+#[test]
+fn usage_csv_rejects_json_and_keeps_empty_diagnostics_out_of_csv() {
+    let dir = TempDir::new().unwrap();
+    Command::cargo_bin("aix")
+        .unwrap()
+        .args(["--json", "usage", "--all", "--export", "csv"])
+        .env("AIX_STATE_DIR", dir.path())
+        .assert()
+        .code(2)
+        .stderr(predicates::str::contains("cannot be combined"));
+
+    let empty = Command::cargo_bin("aix")
+        .unwrap()
+        .args(["usage", "--all", "--export", "csv"])
+        .env("AIX_STATE_DIR", dir.path())
+        .output()
+        .unwrap();
+    assert!(empty.status.success());
+    assert_eq!(String::from_utf8_lossy(&empty.stdout).lines().count(), 1);
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("No local usage events"));
+}
