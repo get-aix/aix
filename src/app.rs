@@ -200,12 +200,19 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             all,
             codex,
             claude_statusline,
+            antigravity_statusline,
         } => {
             if codex {
                 if explicit_global_profile.is_some() {
                     return Err(crate::error::AixError::QuotaCodexProfileConflict.into());
                 }
                 return crate::commands::quota::codex::run(timeout, json).await;
+            }
+            if antigravity_statusline {
+                if explicit_global_profile.is_some() {
+                    return Err(crate::error::AixError::AntigravityStatuslineProfileConflict.into());
+                }
+                return crate::commands::quota::run_antigravity_statusline(json);
             }
             if claude_statusline {
                 if explicit_global_profile.is_some() {

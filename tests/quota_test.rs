@@ -237,3 +237,87 @@ fn claude_statusline_reports_missing_windows_and_bounds_input() {
             .stderr(predicates::str::is_match("private").unwrap().not());
     }
 }
+
+#[test]
+fn antigravity_statusline_is_offline_and_reports_only_valid_buckets() {
+    let invalid_config = assert_fs::NamedTempFile::new("not-config.toml").unwrap();
+    invalid_config.write_str("not valid AIX config").unwrap();
+    let result = cli(&invalid_config)
+        .env("AIX_PROFILE", "ignored")
+        .args(["quota", "--antigravity-statusline", "--json"])
+        .write_stdin(
+            json!({
+                "email": "private@example.test",
+                "transcript_path": "/prv/private",
+                "quota": {
+                    "gemini-weekly": {
+                        "remaining_fraction": 0.9378,
+                        "reset_time": "2999-07-06T09:50:32+02:00"
+                    },
+                    "ai-credits": {"remaining_amount": 120.5, "reset_time": "2999-07-06T07:50:32Z"},
+                    "expired": {"remaining_fraction": 0.42, "reset_time": "2000-01-01T00:00:00Z"},
+                    "disabled": {"disabled": true, "remaining_amount": 3},
+                    "invalid": {"remaining_fraction": 1.1, "remaining_amount": -3, "reset_time": "2999-07-06T07:50:32Z"},
+                    "relative-only": {"remaining_fraction": 0.1, "reset_in_seconds": 500},
+                    "bad-reset": {"remaining_fraction": 0.1, "reset_time": "private@example.test"},
+                    "bad\nname": {"disabled": true}
+                }
+            })
+            .to_string(),
+        )
+        .assert()
+        .success()
+        .stdout(contains("private").not());
+    let envelope: Value = serde_json::from_slice(&result.get_output().stdout).unwrap();
+    let data = &envelope["data"];
+    assert_eq!(data["source"], "antigravity_cli_statusline");
+    assert_eq!(data["freshness"], "last_provided_snapshot_age_unknown");
+    let buckets = &data["buckets"];
+    assert_eq!(buckets["gemini-weekly"]["remaining_fraction"], 0.9378);
+    assert_eq!(
+        buckets["gemini-weekly"]["reset_time"],
+        "2999-07-06T07:50:32Z"
+    );
+    assert_eq!(buckets["ai-credits"]["remaining_amount"], 120.5);
+    assert_eq!(buckets["disabled"]["status"], "disabled");
+    assert_eq!(buckets["expired"]["status"], "expired");
+    for id in ["invalid", "relative-only", "bad-reset"] {
+        assert_eq!(buckets[id]["status"], "unknown");
+    }
+    for id in [
+        "invalid",
+        "relative-only",
+        "bad-reset",
+        "disabled",
+        "expired",
+    ] {
+        assert!(buckets[id]["remaining_amount"].is_null());
+        assert!(buckets[id]["remaining_fraction"].is_null());
+    }
+    assert!(buckets.get("bad\nname").is_none());
+}
+
+#[test]
+fn antigravity_statusline_rejects_bad_input_and_conflicts() {
+    let missing_config = assert_fs::NamedTempFile::new("missing.toml").unwrap();
+    for input in ["[]".to_string(), "{private".to_string(), " ".repeat(65_537)] {
+        cli(&missing_config)
+            .args(["quota", "--antigravity-statusline"])
+            .write_stdin(input)
+            .assert()
+            .failure()
+            .stderr(contains("status-line JSON").and(contains("private").not()));
+    }
+    for arg in ["--claude-statusline", "--codex", "--all", "work"] {
+        cli(&missing_config)
+            .args(["quota", "--antigravity-statusline", arg])
+            .assert()
+            .failure()
+            .stderr(contains("cannot be used with"));
+    }
+    cli(&missing_config)
+        .args(["--profile", "work", "quota", "--antigravity-statusline"])
+        .assert()
+        .failure()
+        .stderr(contains("cannot be combined with --profile"));
+}

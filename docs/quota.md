@@ -71,3 +71,19 @@ Missing, invalid, and expired windows are `unknown`, not zero. With
 `--json`, the quota envelope contains `source: "claude_code_statusline"`,
 `freshness: "last_provided_snapshot"`, and `five_hour` and `seven_day` objects
 with `status`, `used_percentage`, and `resets_at` (Unix seconds).
+
+## Google Antigravity CLI subscription snapshot
+
+Pass your local [Antigravity CLI status-line JSON](https://antigravity.google/docs/cli/statusline/)
+on redirected stdin to `aix quota --antigravity-statusline`. For example,
+`aix quota --antigravity-statusline --json < snapshot.json`. This offline,
+explicit mode does not load an AIX profile, launch Antigravity, retrieve credentials,
+contact a server, or write a cache. It reads a single object up to 64 KiB and ignores
+unrelated fields such as the account email and transcript path. Raw status-line
+payloads can contain private information; pipe them directly when possible.
+
+The snapshot age is unknown. A valid future absolute `reset_time` is required
+before showing a bucket's reported remaining fraction or amount.
+An elapsed reset yields `expired`; a missing or invalid reset yields `unknown`.
+A countdown alone cannot establish the reset time of an older snapshot, and
+`disabled` buckets never show remaining values. This is not a live quota check.

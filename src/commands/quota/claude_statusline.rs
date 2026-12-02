@@ -2,9 +2,6 @@ use crate::{error::AixError, output};
 use color_eyre::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::io::{self, IsTerminal, Read};
-
-const MAX_INPUT_BYTES: u64 = 64 * 1024;
 
 // Deserialize only the documented subscription fields. Unrelated status-line metadata
 // is skipped, and input bytes are never included in an error or persisted.
@@ -75,24 +72,7 @@ struct Snapshot {
 }
 
 pub fn run(json: bool) -> Result<()> {
-    let stdin = io::stdin();
-    if stdin.is_terminal() {
-        return Err(AixError::InvalidClaudeStatusline.into());
-    }
-    let mut bytes = Vec::new();
-    stdin
-        .lock()
-        .take(MAX_INPUT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| AixError::InvalidClaudeStatusline)?;
-    // Reject arrays (struct deserialization also accepts positional arrays).
-    if bytes.len() as u64 > MAX_INPUT_BYTES
-        || bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{')
-    {
-        return Err(AixError::InvalidClaudeStatusline.into());
-    }
-    let input: Input =
-        serde_json::from_slice(&bytes).map_err(|_| AixError::InvalidClaudeStatusline)?;
+    let input: Input = super::statusline_input::read(|| AixError::InvalidClaudeStatusline)?;
     let (five_hour, seven_day) = input
         .rate_limits
         .map_or((None, None), |limits| (limits.five_hour, limits.seven_day));

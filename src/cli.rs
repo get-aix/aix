@@ -275,6 +275,9 @@ pub enum Command {
         /// Read the last Claude Code status-line snapshot from piped stdin (no network)
         #[arg(long, conflicts_with_all = ["quota_profile", "all", "codex"])]
         claude_statusline: bool,
+        /// Read the last Google Antigravity CLI status-line snapshot from piped stdin (no network)
+        #[arg(long, conflicts_with_all = ["quota_profile", "all", "claude_statusline", "codex"])]
+        antigravity_statusline: bool,
     },
     /// Show profile, gateway connectivity, and budget status
     Status {
