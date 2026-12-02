@@ -386,3 +386,95 @@ async fn status_auth_failure_does_not_echo_upstream_secrets() {
     assert!(!stderr.contains("private-upstream-token"));
     assert!(!stderr.contains(&server.uri()));
 }
+
+#[tokio::test]
+async fn status_all_reports_each_profile_without_leaking_gateway_errors_or_credentials() {
+    let server = MockServer::start().await;
+    mount_models(&server, API_KEY, 1).await;
+    mount_budget(&server, API_KEY, native_budget(), 1).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .and(header("Authorization", "Bearer sk-broken-secret-4321"))
+        .respond_with(ResponseTemplate::new(401).set_body_string("private upstream body"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let dir = TempDir::new().unwrap();
+    let cache_dir = TempDir::new().unwrap();
+    let config_file = dir.child("aix.toml");
+    config_file
+        .write_str(&format!(
+            r#"
+[endpoint]
+base_url = "{}"
+gateway = "litellm"
+
+[profiles.work]
+label = "Work"
+api_key = "{API_KEY}"
+
+[profiles.broken]
+api_key = "sk-broken-secret-4321"
+
+[profiles.subscription.auth]
+type = "chatgpt"
+"#,
+            server.uri()
+        ))
+        .unwrap();
+
+    let output = Command::cargo_bin("aix")
+        .unwrap()
+        .env("AIX_CACHE_DIR", cache_dir.path())
+        .env("AIX_PROFILE", "nonexistent")
+        .args(["--config", config_file.path().to_str().unwrap()])
+        .args(["--json", "status", "--all"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    assert!(output.stderr.is_empty(), "{:?}", output);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    for secret in [
+        API_KEY,
+        "sk-broken-secret-4321",
+        "private upstream body",
+        &server.uri(),
+    ] {
+        assert!(!stdout.contains(secret), "{stdout}");
+    }
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["command"], "status");
+    let profiles = report["data"]["profiles"].as_array().unwrap();
+    assert_eq!(profiles.len(), 3);
+    assert_eq!(
+        profiles[0],
+        json!({"name": "broken", "status": "failed", "code": "gateway_auth_failed"})
+    );
+    assert_eq!(
+        profiles[1],
+        json!({"name": "subscription", "status": "unsupported", "code": "chatgpt_unsupported"})
+    );
+    assert_eq!(profiles[2]["name"], "work");
+    assert_eq!(profiles[2]["status"], "reachable");
+    assert_eq!(profiles[2]["label"], "Work");
+    assert_eq!(profiles[2]["spend"]["remaining_usd"], 12.0);
+    assert!(profiles[2].get("key_suffix").is_none());
+    assert!(profiles[2].get("key_fingerprint").is_none());
+}
+
+#[test]
+fn status_all_rejects_an_explicit_profile() {
+    for args in [
+        vec!["status", "--all", "work"],
+        vec!["status", "--all", "--profile", "work"],
+        vec!["--profile", "work", "status", "--all"],
+    ] {
+        Command::cargo_bin("aix")
+            .unwrap()
+            .args(args)
+            .assert()
+            .code(2)
+            .stderr(predicates::str::contains("cannot be used with"));
+    }
+}

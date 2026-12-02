@@ -344,6 +344,9 @@ pub enum AixError {
     )]
     JsonUnsupportedCommand,
 
+    #[error("`aix status --all` cannot be used with an explicit --profile")]
+    StatusAllProfileConflict,
+
     #[error("invalid usage date range: {reason}")]
     InvalidUsageRange { reason: String },
 
@@ -494,6 +497,7 @@ impl AixError {
             | Self::RunNotFound { .. }
             | Self::ShellExtraArgs
             | Self::JsonUnsupportedCommand
+            | Self::StatusAllProfileConflict
             | Self::InvalidUsageRange { .. }
             | Self::ExecutableNotFound { .. } => 2,
             Self::SecretMissingEnvVar { .. }

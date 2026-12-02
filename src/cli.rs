@@ -195,7 +195,11 @@ pub enum Command {
     /// Show profile, gateway connectivity, and budget status
     Status {
         /// Profile name (positional; overrides the global --profile flag)
+        #[arg(id = "status_profile", value_name = "PROFILE")]
         profile: Option<String>,
+        /// Show gateway and budget status across all configured profiles
+        #[arg(long, conflicts_with_all = ["status_profile", "profile"])]
+        all: bool,
         /// Refresh spend data instead of using a cached response
         #[arg(long, visible_alias = "no-cache", conflicts_with = "max_age")]
         refresh: bool,

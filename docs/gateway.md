@@ -147,6 +147,9 @@ from `GET /v1/key/info`:
 aix status
 aix status work
 
+# Inspect every configured profile without choosing a profile
+aix status --all
+
 # Refresh budget data instead of using the cache (--no-cache is an alias)
 aix status work --refresh
 
@@ -168,6 +171,16 @@ only the API key's final four characters (short keys are fully redacted). The
 resolved gateway URL and full key are never printed. If native budget
 information is unsupported or unavailable, status reports that separately
 without hiding a successful connectivity/authentication result.
+
+`aix status --all` prints one row per configured profile, sorted by name.
+It probes up to eight profiles concurrently and reports failures per profile,
+so an unreachable or unauthenticated gateway does not discard the other
+rows. ChatGPT-auth profiles are shown as unsupported without contacting
+ChatGPT. A report exits successfully even if individual profiles have failed;
+config errors still fail the command. Do not combine `--all` with an explicit
+profile. The overview does not show key suffixes or fingerprints.
+See [JSON output](json-output.md#multi-profile-status) for machine-readable
+results.
 
 ## Diagnostics
 
