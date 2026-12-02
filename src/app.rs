@@ -168,6 +168,8 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
         Command::Status {
             profile,
             all,
+            offline,
+            compact,
             refresh,
             max_age,
         } => {
@@ -178,10 +180,14 @@ async fn dispatch(cli: Cli) -> color_eyre::Result<()> {
             }
             crate::commands::status::run(
                 request_options_for(profile),
-                all,
+                crate::commands::status::DisplayOptions { all, compact },
                 config_path,
                 json,
-                CachePolicy::from_flags(refresh, max_age),
+                if offline {
+                    crate::commands::status::Probe::Offline
+                } else {
+                    crate::commands::status::Probe::Live(CachePolicy::from_flags(refresh, max_age))
+                },
             )
             .await
         }

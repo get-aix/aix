@@ -30,7 +30,11 @@ array ordered by profile name. Each row has `name` and `status`:
 
 Use each row's `status` to check for failed probes. An emitted report is a
 successful command even when one or more rows failed. The single-profile JSON
-shape does not change.
+shape does not change. With `--offline`, its `gateway.status` and
+`gateway.authentication_status` are `not_checked` and
+`gateway.latency_ms` is `null`. In an all-profile offline report,
+a usable profile's row status is also `not_checked`, with the same
+label, gateway, and spend fields as a reachable row.
 
 ## Spend history
 

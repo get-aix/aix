@@ -2,7 +2,7 @@ use crate::cache::Cache;
 use crate::commands::env::resolve_profile;
 use crate::commands::spend::format_age;
 use crate::commands::spend::report::{
-    lookup_budget, CachePolicy, SpendAvailability, SpendData, SpendSource,
+    cached_budget, lookup_budget, CachePolicy, SpendAvailability, SpendData, SpendSource,
 };
 use crate::commands::spend::ProfileData;
 use crate::commands::GatewayRequestOptions;
@@ -19,12 +19,23 @@ use std::time::{Duration, Instant};
 
 mod all;
 
+pub(crate) struct DisplayOptions {
+    pub(crate) all: bool,
+    pub(crate) compact: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Probe {
+    Live(CachePolicy),
+    Offline,
+}
+
 pub async fn run(
     options: GatewayRequestOptions,
-    all: bool,
+    display: DisplayOptions,
     config_path: Option<PathBuf>,
     json_output: bool,
-    policy: CachePolicy,
+    probe: Probe,
 ) -> Result<()> {
     let GatewayRequestOptions { selection, timeout } = options;
     let path = config::find_config_path(config_path.as_deref())?.ok_or(AixError::NoConfigFile)?;
@@ -32,15 +43,25 @@ pub async fn run(
     config::validate(&cfg)?;
     config::load_env_files(&cfg)?;
 
-    if all {
-        return all::run(cfg, json_output, policy, timeout).await;
+    if display.all {
+        return all::run(cfg, json_output, probe, timeout).await;
     }
 
     let profile_name = resolve_profile(selection, &cfg)?;
     let credentials = resolve_credentials(&cfg, &profile_name)?;
-    let status = inspect_profile(&cfg, credentials, policy, timeout).await?;
+    let status = inspect_profile(&cfg, credentials, probe, timeout).await?;
     if json_output {
         output::print_json("status", status)?;
+    } else if display.compact {
+        println!(
+            "{}",
+            compact_line(
+                &status.profile.name,
+                &status.profile.label,
+                &status.gateway,
+                &status.spend
+            )
+        );
     } else {
         print_human(&status);
     }
@@ -80,31 +101,49 @@ fn resolve_credentials(cfg: &config::Config, profile_name: &str) -> Result<Crede
 async fn inspect_profile(
     cfg: &config::Config,
     credentials: Credentials,
-    policy: CachePolicy,
+    probe: Probe,
     timeout: Duration,
 ) -> Result<StatusData, AixError> {
     let base_url = credentials.base_url.expose_secret();
     let api_key = credentials.api_key.expose_secret();
 
-    let started_at = Instant::now();
-    OpenAiClient::with_timeout(base_url, api_key, timeout)
-        .models()
-        .await?;
-    let latency_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
-
     let cache = Cache::from_config(&cfg.cache);
-    let (spend, reported_gateway) =
-        match lookup_budget(&cache, base_url, api_key, policy, timeout).await {
-            Ok(Some(lookup)) => (SpendData::available(&lookup), lookup.budget.gateway.clone()),
-            Ok(None) => (SpendData::unavailable(SpendAvailability::Unsupported), None),
-            Err(AixError::HttpError(error)) if error.is_timeout() => {
-                return Err(AixError::HttpError(error))
-            }
-            Err(AixError::GatewayProtocolError(message)) => {
-                return Err(AixError::GatewayProtocolError(message))
-            }
-            Err(_) => (SpendData::unavailable(SpendAvailability::Unavailable), None),
-        };
+    let (latency_ms, lookup) = match probe {
+        Probe::Offline => (
+            None,
+            Ok(cached_budget(
+                &cache,
+                base_url,
+                api_key,
+                crate::cache::Freshness::AnyAge,
+            )),
+        ),
+        Probe::Live(policy) => {
+            let started_at = Instant::now();
+            OpenAiClient::with_timeout(base_url, api_key, timeout)
+                .models()
+                .await?;
+            let latency_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+            (
+                Some(latency_ms),
+                lookup_budget(&cache, base_url, api_key, policy, timeout).await,
+            )
+        }
+    };
+    let (spend, reported_gateway) = match lookup {
+        Ok(Some(lookup)) => (SpendData::available(&lookup), lookup.budget.gateway.clone()),
+        Ok(None) if latency_ms.is_some() => {
+            (SpendData::unavailable(SpendAvailability::Unsupported), None)
+        }
+        Ok(None) => (SpendData::unavailable(SpendAvailability::Unavailable), None),
+        Err(AixError::HttpError(error)) if error.is_timeout() => {
+            return Err(AixError::HttpError(error))
+        }
+        Err(AixError::GatewayProtocolError(message)) => {
+            return Err(AixError::GatewayProtocolError(message))
+        }
+        Err(_) => (SpendData::unavailable(SpendAvailability::Unavailable), None),
+    };
     let gateway = identity::identify(&cfg.endpoint, base_url, reported_gateway.as_deref());
     Ok(StatusData {
         profile: credentials.profile,
@@ -112,8 +151,16 @@ async fn inspect_profile(
             gateway: gateway.gateway,
             provider: gateway.provider,
             detected_from: gateway.detected_from,
-            status: "reachable",
-            authentication_status: "authenticated",
+            status: if latency_ms.is_some() {
+                "reachable"
+            } else {
+                "not_checked"
+            },
+            authentication_status: if latency_ms.is_some() {
+                "authenticated"
+            } else {
+                "not_checked"
+            },
             latency_ms,
         },
         key_suffix: key_suffix(api_key),
@@ -138,7 +185,7 @@ struct GatewayData {
     detected_from: Option<DetectedFrom>,
     status: &'static str,
     authentication_status: &'static str,
-    latency_ms: u64,
+    latency_ms: Option<u64>,
 }
 
 fn key_suffix(api_key: &str) -> Option<String> {
@@ -173,10 +220,14 @@ fn print_human(status: &StatusData) {
     } else {
         format!("{} · ", metadata.join(" · "))
     };
-    println!(
-        "Gateway     {metadata}{} · {} · {}ms",
-        status.gateway.status, status.gateway.authentication_status, status.gateway.latency_ms
-    );
+    if let Some(latency_ms) = status.gateway.latency_ms {
+        println!(
+            "Gateway     {metadata}{} · {} · {latency_ms}ms",
+            status.gateway.status, status.gateway.authentication_status,
+        );
+    } else {
+        println!("Gateway     {metadata}not checked (offline)");
+    }
 
     match &status.key_suffix {
         Some(suffix) => println!("Key         sk-...{suffix}"),
@@ -188,6 +239,42 @@ fn print_human(status: &StatusData) {
         SpendAvailability::Unsupported => println!("Spend       unsupported"),
         SpendAvailability::Unavailable => println!("Spend       unavailable"),
     }
+}
+
+fn compact_line(name: &str, label: &str, gateway: &GatewayData, spend: &SpendData) -> String {
+    let profile = if name == label {
+        name.to_owned()
+    } else {
+        format!("{name} · {label}")
+    };
+    let gateway_kind = gateway
+        .gateway
+        .as_deref()
+        .map_or_else(String::new, |kind| format!("{kind} · "));
+    let health = gateway.latency_ms.map_or_else(
+        || "not checked (offline)".into(),
+        |latency| format!("reachable · {latency}ms"),
+    );
+    let budget = match spend.status {
+        SpendAvailability::Available => match (spend.key_spent_usd, spend.remaining_usd) {
+            (Some(spent), Some(remaining)) => {
+                format!("${spent:.2} spent · ${remaining:.2} remaining")
+            }
+            (Some(spent), None) => format!("${spent:.2} spent"),
+            _ => "spend unavailable".into(),
+        },
+        SpendAvailability::Unsupported => "spend unsupported".into(),
+        SpendAvailability::Unavailable => "spend unavailable".into(),
+    };
+    let freshness = if spend.cache.source == SpendSource::Cache {
+        format!(
+            " · cached {}",
+            format_age(spend.cache.age_seconds.unwrap_or_default())
+        )
+    } else {
+        String::new()
+    };
+    format!("{profile}: {gateway_kind}{health} · {budget}{freshness}")
 }
 
 fn print_spend_human(spend: &SpendData) {
