@@ -42,7 +42,7 @@ fn presentation(
     let rich = !force_plain && term != Some("dumb");
     Presentation {
         rich_stdout: rich && stdout_is_terminal,
-        rich_stderr: rich && stderr_is_terminal,
+        rich_stderr: rich && stdout_is_terminal && stderr_is_terminal,
         color: rich && !no_color,
     }
 }
@@ -157,7 +157,8 @@ mod tests {
         assert!(!mode.color);
         let mode = presentation(false, false, true, Some("xterm"), false);
         assert!(!mode.rich_stdout);
-        assert!(mode.rich_stderr);
+        assert!(!mode.rich_stderr);
+        assert!(presentation(false, true, true, Some("xterm"), false).rich_stderr);
         assert!(!presentation(false, true, true, Some("dumb"), false).rich_stdout);
         assert!(!presentation(true, true, true, Some("xterm"), false).rich_stderr);
     }
