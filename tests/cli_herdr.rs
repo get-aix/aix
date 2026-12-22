@@ -316,7 +316,7 @@ fn terminal_ctrl_c_is_left_to_a_plain_launch_child() {
                 if libc::setsid() == -1 {
                     return Err(std::io::Error::last_os_error());
                 }
-                if libc::ioctl(libc::STDIN_FILENO, libc::TIOCSCTTY, 0) == -1 {
+                if libc::ioctl(libc::STDIN_FILENO, libc::TIOCSCTTY as _, 0) == -1 {
                     return Err(std::io::Error::last_os_error());
                 }
                 if libc::tcsetpgrp(libc::STDIN_FILENO, libc::getpgrp()) == -1 {
