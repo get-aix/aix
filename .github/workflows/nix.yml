@@ -1,0 +1,51 @@
+name: Nix
+
+# Builds the flake on main and pushes it to the aix binary cache, so Nix
+# users can download aix instead of compiling it. Release tags point at commits
+# on main, so they are covered too.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# No concurrency group: a newer push must not cancel the build of a release commit.
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.system }})
+    if: github.repository_owner == 'get-aix'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: x86_64-linux, os: ubuntu-latest }
+          - { system: aarch64-linux, os: ubuntu-24.04-arm }
+          - { system: aarch64-darwin, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    env:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+        with:
+          github_access_token: ${{ github.token }}
+
+      # Without the secret the workflow still checks that the flake builds.
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        if: env.CACHIX_AUTH_TOKEN != ''
+        with:
+          name: aix
+          authToken: ${{ env.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+
+      - name: Build
+        run: nix build .#default --out-link result --print-build-logs
+
+      - name: Push to Cachix
+        if: env.CACHIX_AUTH_TOKEN != ''
+        run: cachix push aix "$(readlink result)"

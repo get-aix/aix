@@ -29,6 +29,22 @@ tag for stable installs and `/main` for nightly so the selected channel is
 clear. The nightly flake builds from source; it does not install the prebuilt
 binaries attached to the GitHub nightly release.
 
+## Binary cache
+
+CI builds every `main` commit, including release tags, for `x86_64-linux`,
+`aarch64-linux` and `aarch64-darwin`. To download those builds instead of
+compiling them, add the cache on NixOS and rebuild once before you update aix:
+
+```nix
+nix.settings = {
+  extra-substituters = [ "https://aix.cachix.org" ];
+  extra-trusted-public-keys = [ "aix.cachix.org-1:c0IW+eWOy52koB+dxrz2g7hGHOqwgjZya9G5kXql7uc=" ];
+};
+```
+
+Don't set `inputs.aix.inputs.nixpkgs.follows`: a different nixpkgs changes the
+build, so it can't come from the cache.
+
 ## home-manager module
 
 Add the stable or nightly flake input shown above, import the module, and
